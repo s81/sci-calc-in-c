@@ -14,7 +14,7 @@ if not exist build\lib mkdir build\lib
 copy /y lib\*.calc build\lib >nul || exit /b 1
 "%TCC%" %FLAGS% %CORE% tests\runner.c -o build\runner.exe || exit /b 1
 "%TCC%" %FLAGS% %CORE% tests\plot_test.c -o build\plot_test.exe || exit /b 1
-"%TCC%" %FLAGS% %CORE% src\engine\engine.c src\ui\main.c src\ui\plot.c src\ui\editor.c src\ui\text.c src\ui\d2d1.def src\ui\dwrite.def src\ui\comdlg32.def src\ui\shell32.def -luser32 -lgdi32 -o build\sci-calc.exe || exit /b 1
+"%TCC%" %FLAGS% %CORE% src\engine\engine.c src\ui\main.c src\ui\plot.c src\ui\editor.c src\ui\text.c src\ui\theme.c src\ui\d2d1.def src\ui\dwrite.def src\ui\comdlg32.def src\ui\shell32.def src\ui\dwmapi.def src\ui\uxtheme.def src\ui\advapi32.def src\ui\user32_extra.def -luser32 -lgdi32 -o build\sci-calc.exe || exit /b 1
 
 if not "%1"=="test" exit /b 0
 set FAILED=0

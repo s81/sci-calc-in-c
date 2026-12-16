@@ -5,6 +5,7 @@
 // tcc-win ships no dwmapi.h or uxtheme.h.
 HRESULT WINAPI DwmSetWindowAttribute(HWND window, DWORD attribute, const void *value, DWORD size);
 HRESULT WINAPI SetWindowTheme(HWND window, const wchar_t *application, const wchar_t *classes);
+BOOL WINAPI SetProcessDPIAware(void);
 
 typedef struct {
     COLORREF background, field, button, pressed, text, border;

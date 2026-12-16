@@ -73,7 +73,8 @@ Proves it: real run of the student flow; save failure shows a message.
 Touches: ui
 Risk: hand-declared file dialog structures.
 
-## Slice 10: Themes and finish — todo
+## Slice 10: Themes and finish — done
+Proof: the three spec flows in both themes (`docs/screenshots/`); Up recalls earlier input; a failing run selects the line in the editor.
 Goal: dark and light themes, DPI scaling, keyboard history, error highlighting of
 the failing line.
 Proves it: screenshots of the three spec flows in both themes.

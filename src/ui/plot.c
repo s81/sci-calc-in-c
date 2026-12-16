@@ -1,5 +1,6 @@
 #include "plot.h"
 #include "d2d.h"
+#include "theme.h"
 #include "../engine/engine.h"
 
 #include <math.h>
@@ -27,8 +28,16 @@ typedef struct {
     float width, height;
 } Frame;
 
-static const D2dColor BACKGROUND = {1, 1, 1, 1}, GRID = {0.88f, 0.88f, 0.9f, 1},
-                      AXIS = {0.4f, 0.4f, 0.45f, 1}, CURVE = {0.1f, 0.4f, 0.85f, 1};
+typedef struct {
+    D2dColor background, grid, axis, curve;
+} Colors;
+
+static const Colors LIGHT = {{1, 1, 1, 1}, {0.88f, 0.88f, 0.9f, 1}, {0.4f, 0.4f, 0.45f, 1},
+                             {0.1f, 0.4f, 0.85f, 1}};
+static const Colors DARK = {{0.094f, 0.094f, 0.106f, 1}, {0.2f, 0.2f, 0.23f, 1},
+                            {0.62f, 0.62f, 0.67f, 1}, {0.42f, 0.66f, 1, 1}};
+
+static const Colors *colors(void) { return theme_dark() ? &DARK : &LIGHT; }
 
 static float to_x(const Frame *f, double x) { return (float)((x - f->x0) / (f->x1 - f->x0) * f->width); }
 
@@ -88,8 +97,8 @@ static void line(Panel *p, float x0, float y0, float x1, float y1, const D2dColo
 
 static void text(Panel *p, const wchar_t *words, float x, float y, float width)
 {
-    D2dRect box = {x, y, x + width, y + LABEL_HEIGHT};
-    p->brush->v->SetColor(p->brush, &AXIS);
+    D2dRect box = {x, y, x + width, y + (float)theme_scale(LABEL_HEIGHT)};
+    p->brush->v->SetColor(p->brush, &colors()->axis);
     p->target->v->DrawText(p->target, words, (UINT32)wcslen(words), p->format, &box, p->brush, 0, 0);
 }
 
@@ -99,27 +108,27 @@ static void label(Panel *p, double value, double step, float x, float y)
     // A tick that should be zero can come out as 1e-17.
     _snwprintf(words, 31, L"%.6g", fabs(value) < step / 2 ? 0 : value);
     words[31] = L'\0';
-    text(p, words, x, y, LABEL_WIDTH);
+    text(p, words, x, y, (float)theme_scale(LABEL_WIDTH));
 }
 
 static void draw_grid(Panel *p, const Frame *f)
 {
     double step_x = tick_step(f->x1 - f->x0), step_y = tick_step(f->y1 - f->y0);
-    float axis_x = (float)fmax(0, fmin(f->width - LABEL_WIDTH / 2, to_x(f, 0)));
-    float axis_y = (float)fmax(0, fmin(f->height - LABEL_HEIGHT, to_y(f, 0)));
+    float axis_x = (float)fmax(0, fmin(f->width - theme_scale(LABEL_WIDTH / 2), to_x(f, 0)));
+    float axis_y = (float)fmax(0, fmin(f->height - theme_scale(LABEL_HEIGHT), to_y(f, 0)));
     // Counted, so that a step too small to change x cannot loop forever.
     double first = ceil(f->x0 / step_x);
     for (int i = 0; i < 50 && (first + i) * step_x <= f->x1; i++) {
         double x = (first + i) * step_x;
-        line(p, to_x(f, x), 0, to_x(f, x), f->height, fabs(x) < step_x / 2 ? &AXIS : &GRID, 1);
+        line(p, to_x(f, x), 0, to_x(f, x), f->height, fabs(x) < step_x / 2 ? &colors()->axis : &colors()->grid, 1);
         label(p, x, step_x, to_x(f, x) + 3, axis_y);
     }
     first = ceil(f->y0 / step_y);
     for (int i = 0; i < 50 && (first + i) * step_y <= f->y1; i++) {
         double y = (first + i) * step_y;
-        line(p, 0, to_y(f, y), f->width, to_y(f, y), fabs(y) < step_y / 2 ? &AXIS : &GRID, 1);
+        line(p, 0, to_y(f, y), f->width, to_y(f, y), fabs(y) < step_y / 2 ? &colors()->axis : &colors()->grid, 1);
         if (fabs(y) >= step_y / 2)
-            label(p, y, step_y, axis_x + 3, to_y(f, y) - LABEL_HEIGHT);
+            label(p, y, step_y, axis_x + 3, to_y(f, y) - (float)theme_scale(LABEL_HEIGHT));
     }
 }
 
@@ -132,7 +141,8 @@ static void draw_curve(Panel *p, const Frame *f)
             continue;
         double span = (p->sample_x1 - p->sample_x0) / (double)(p->count - 1);
         line(p, to_x(f, p->sample_x0 + span * (double)(i - 1)), to_y(f, a),
-             to_x(f, p->sample_x0 + span * (double)i), to_y(f, b), &CURVE, 2);
+             to_x(f, p->sample_x0 + span * (double)i), to_y(f, b), &colors()->curve,
+             (float)theme_scale(2));
     }
 }
 
@@ -154,7 +164,7 @@ static bool ensure_target(Panel *p, HWND window, D2dSize size)
     D2dWindowProperties where = {window, size, 0};
     if (FAILED(p->factory->v->CreateHwndRenderTarget(p->factory, &properties, &where, &p->target)))
         return false;
-    if (FAILED(p->target->v->CreateSolidColorBrush(p->target, &AXIS, nullptr, &p->brush))) {
+    if (FAILED(p->target->v->CreateSolidColorBrush(p->target, &colors()->axis, nullptr, &p->brush))) {
         release_target(p);
         return false;
     }
@@ -169,7 +179,7 @@ static void paint(Panel *p, HWND window)
     if (!size.width || !size.height || !ensure_target(p, window, size))
         return;
     p->target->v->BeginDraw(p->target);
-    p->target->v->Clear(p->target, &BACKGROUND);
+    p->target->v->Clear(p->target, &colors()->background);
     if (p->active && p->samples) {
         Frame frame = {p->view_x0, p->view_x1, 0, 0, (float)size.width, (float)size.height};
         y_range(p, &frame.y0, &frame.y1);
@@ -271,7 +281,7 @@ static bool initialise(Panel *p)
     return SUCCEEDED(D2D1CreateFactory(0, &IID_D2D_FACTORY, nullptr, (void **)&p->factory)) &&
            SUCCEEDED(DWriteCreateFactory(0, &IID_DW_FACTORY, (void **)&p->text_factory)) &&
            SUCCEEDED(p->text_factory->v->CreateTextFormat(p->text_factory, L"Segoe UI", nullptr, 400,
-                                                          0, 5, 12, L"en-us", &p->format));
+                                                          0, 5, (float)theme_scale(12), L"en-us", &p->format));
 }
 
 static LRESULT CALLBACK procedure(HWND window, UINT message, WPARAM wparam, LPARAM lparam)
@@ -333,7 +343,7 @@ HWND plot_create(HWND parent)
         .lpszClassName = L"sci-calc-plot",
     };
     RegisterClassW(&window_class); // a failure shows up as CreateWindow failing
-    return CreateWindowExW(WS_EX_CLIENTEDGE, window_class.lpszClassName, L"", WS_CHILD | WS_VISIBLE,
+    return CreateWindowExW(0, window_class.lpszClassName, L"", WS_CHILD | WS_VISIBLE,
                            0, 0, 0, 0, parent, nullptr, window_class.hInstance, nullptr);
 }
 

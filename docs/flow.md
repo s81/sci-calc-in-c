@@ -1,6 +1,6 @@
 # Flow
-stage: build-slice
-slice: 10
+stage: review-change
+slice: -
 start-commit: none
 updated: 2026-12-16
 
@@ -29,7 +29,10 @@ updated: 2026-12-16
 
 - 2026-12-16 slice 9 done
 
+- 2026-12-16 slice 10 done; all slices built
+
 ## Later
+- window moved to a screen with another DPI is not rescaled
 - large matrix and sort built-ins cannot be stopped mid-operation
 - plot zoom and pan act on x only; y follows the samples
 - language has no and/or/not
