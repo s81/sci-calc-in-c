@@ -1,4 +1,5 @@
 #include "builtins.h"
+#include "numeric.h"
 
 #include <math.h>
 
@@ -26,5 +27,5 @@ bool math_register(Session *session)
     for (size_t i = 0; i < sizeof CONSTANTS / sizeof *CONSTANTS; i++)
         if (!session_add_constant(session, CONSTANTS[i].name, CONSTANTS[i].value))
             return false;
-    return true;
+    return numeric_register(session);
 }

@@ -45,7 +45,8 @@ Proves it: known-value tests (relative error 1e-9) for built-ins and `lib/*.calc
 Touches: math, lib
 Risk: C runtime accuracy for gamma.
 
-## Slice 6: Numerical methods — todo
+## Slice 6: Numerical methods — done
+Proof: `tests/numeric.calc` checks known values (ODE 1e-6); tests for no convergence.
 Goal: `solve`, `deriv`, `integrate`, `ode`.
 Proves it: known-value tests (ODE 1e-6); no-convergence error test.
 Touches: math, lib

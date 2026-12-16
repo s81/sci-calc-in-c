@@ -30,6 +30,7 @@ typedef enum {
     VALUE_PLOT,
     VALUE_BUILTIN, // a MathFunction
     VALUE_CORE,    // a built-in of the language, see library.c
+    VALUE_METHOD,  // a NumericMethod
     VALUE_STRING,  // this and the kinds below are on the heap
     VALUE_LIST,
     VALUE_FUNCTION,
@@ -42,6 +43,7 @@ typedef struct {
         bool boolean;
         int core;
         const MathFunction *builtin;
+        const NumericMethod *method;
         String *string;
         List *list;
         Function *function;

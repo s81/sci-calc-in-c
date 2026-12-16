@@ -45,6 +45,8 @@ bool register_core(Session *session);
 bool call_core(Session *session, const Node *at, int core, size_t count, const Value *arguments,
                Value *result);
 const char *core_name(int core);
+bool call_method(Session *session, const Node *at, const NumericMethod *method, size_t count,
+                 const Value *arguments, Value *result);
 
 // The text of a value, or null if out of memory. The caller frees it.
 [[owner]] char *format_value(Value value);

@@ -87,6 +87,11 @@ bool session_add_function(Session *session, const MathFunction *function)
                          (Value){VALUE_BUILTIN, .builtin = function});
 }
 
+bool session_add_method(Session *session, const NumericMethod *method)
+{
+    return define_global(session, nullptr, method->name, (Value){VALUE_METHOD, .method = method});
+}
+
 bool session_add_constant(Session *session, const char *name, double value)
 {
     return define_global(session, nullptr, name, (Value){VALUE_NUMBER, .number = value});
@@ -124,7 +129,7 @@ static bool number_operand(Session *session, const Node *node, Env *env, double 
 static bool values_equal(Value a, Value b, bool *comparable)
 {
     if (a.kind != b.kind || a.kind == VALUE_FUNCTION || a.kind == VALUE_BUILTIN ||
-        a.kind == VALUE_CORE || a.kind == VALUE_PLOT) {
+        a.kind == VALUE_CORE || a.kind == VALUE_METHOD || a.kind == VALUE_PLOT) {
         *comparable = false;
         return false;
     }
@@ -244,6 +249,8 @@ static bool call_builtin(Session *session, const Node *at, Value function, size_
 {
     if (function.kind == VALUE_CORE)
         return call_core(session, at, function.core, count, arguments, result);
+    if (function.kind == VALUE_METHOD)
+        return call_method(session, at, function.method, count, arguments, result);
     const MathFunction *builtin = function.builtin;
     size_t arity = builtin->apply ? 1 : 2;
     if (count != arity)
@@ -263,7 +270,7 @@ bool apply(Session *session, const Node *at, Value function, size_t count, const
 {
     if (atomic_load(&session->stop))
         return fail(session, nullptr, "stopped");
-    if (function.kind == VALUE_BUILTIN || function.kind == VALUE_CORE)
+    if (function.kind == VALUE_BUILTIN || function.kind == VALUE_CORE || function.kind == VALUE_METHOD)
         return call_builtin(session, at, function, count, arguments, result);
     if (function.kind != VALUE_FUNCTION)
         return fail(session, at, "expected a function");

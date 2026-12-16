@@ -65,8 +65,11 @@ static void write_value(Writer *out, Value value)
     case VALUE_PLOT: write(out, "<plot>"); break;
     case VALUE_BUILTIN:
     case VALUE_CORE:
+    case VALUE_METHOD:
         write(out, "<function ");
-        write(out, value.kind == VALUE_CORE ? core_name(value.core) : value.builtin->name);
+        write(out, value.kind == VALUE_CORE     ? core_name(value.core)
+                   : value.kind == VALUE_METHOD ? value.method->name
+                                                : value.builtin->name);
         write(out, ">");
         break;
     case VALUE_STRING:

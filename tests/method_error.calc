@@ -1,0 +1,1 @@
+deriv(x -> nope, 1)

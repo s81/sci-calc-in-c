@@ -139,6 +139,59 @@ static bool push(Session *session, const Node *at, const List *from, Value item,
     return finish_list(session, at, list, result);
 }
 
+typedef struct {
+    Session *session;
+    const Node *at;
+    Value function;
+    size_t arity;
+} Callee;
+
+static bool call_real(void *context, const double *x, double *y)
+{
+    const Callee *callee = context;
+    Value arguments[2], result;
+    for (size_t i = 0; i < callee->arity; i++)
+        arguments[i] = (Value){VALUE_NUMBER, .number = x[i]};
+    if (!apply(callee->session, callee->at, callee->function, callee->arity, arguments, &result))
+        return false;
+    if (result.kind != VALUE_NUMBER) {
+        value_release(&callee->session->heap, result);
+        return fail(callee->session, callee->at, "the function must give a number");
+    }
+    *y = result.number;
+    return true;
+}
+
+static bool takes(Value function, size_t arity)
+{
+    if (function.kind == VALUE_BUILTIN)
+        return (function.builtin->apply ? 1 : 2) == arity;
+    return function.kind == VALUE_FUNCTION && function.function->definition->item_count == arity;
+}
+
+bool call_method(Session *session, const Node *at, const NumericMethod *method, size_t count,
+                 const Value *arguments, Value *result)
+{
+    if (count != method->number_count + 1)
+        return fail(session, at, "%s expects %zu arguments, got %zu", method->name,
+                    method->number_count + 1, count);
+    if (!takes(arguments[0], method->function_arity))
+        return fail(session, at, "%s expects a function of %zu number%s first", method->name,
+                    method->function_arity, method->function_arity == 1 ? "" : "s");
+    double numbers[3], number;
+    for (size_t i = 1; i < count; i++) {
+        if (arguments[i].kind != VALUE_NUMBER)
+            return fail(session, at, "%s expects numbers after the function", method->name);
+        numbers[i - 1] = arguments[i].number;
+    }
+    Callee callee = {session, at, arguments[0], method->function_arity};
+    const char *failure = method->run(call_real, &callee, numbers, &number);
+    if (failure)
+        return *failure ? fail(session, at, "%s", failure) : false;
+    *result = (Value){VALUE_NUMBER, .number = number};
+    return true;
+}
+
 static bool takes_one_argument(Value function)
 {
     if (function.kind == VALUE_BUILTIN)

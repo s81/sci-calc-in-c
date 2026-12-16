@@ -14,6 +14,19 @@ typedef struct {
     double (*apply2)(double, double);
 } MathFunction;
 
+// Calls a function of the language from C: x holds its arguments. False if it
+// failed or did not give a number.
+typedef bool (*RealFunction)(void *context, const double *x, double *y);
+
+// A built-in taking a function, then numbers. run returns null on success, an
+// empty string if f failed, or else why it failed. The table must outlive the
+// session.
+typedef struct {
+    const char *name;
+    size_t function_arity, number_count; // at most 2 and 3
+    const char *(*run)(RealFunction f, void *context, const double *numbers, double *result);
+} NumericMethod;
+
 // The plot most recently made by plot().
 typedef struct {
     unsigned serial; // changes with every new plot
@@ -35,6 +48,7 @@ bool session_set_library_folder(Session *session, const char *folder);
 
 // False if out of memory.
 bool session_add_function(Session *session, const MathFunction *function);
+bool session_add_method(Session *session, const NumericMethod *method);
 bool session_add_constant(Session *session, const char *name, double value);
 
 // False if nothing has been plotted.
