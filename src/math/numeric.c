@@ -49,7 +49,7 @@ static const char *solve(RealFunction f, void *context, const double *arguments,
         failure = slope(f, context, x, &d);
         if (failure)
             break;
-        double step = y / d;
+        double step = y / d, newton = step;
         if (!isfinite(step))
             return GAVE_UP;
         for (int halvings = 0;; halvings++) {
@@ -66,8 +66,10 @@ static const char *solve(RealFunction f, void *context, const double *arguments,
         x = next;
         y = next_y;
         if (fabs(step) <= 1e-12 * scale(x)) {
-            // A tiny step is only a root if f is small there too.
-            if (!(fabs(y) <= 1e-6 * scale(d)))
+            // Halving makes any step tiny. It is a root only if f is zero up to
+            // rounding, or Newton's own step was small and f is small too.
+            if (!(fabs(y) <= 1e-14 ||
+                  (fabs(newton) <= 1e-8 * scale(x) && fabs(y) <= 1e-6 * scale(d))))
                 return GAVE_UP;
             *result = x;
             return nullptr;
