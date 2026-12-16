@@ -1,5 +1,5 @@
 # Flow
-stage: ship-and-learn
+stage: done
 slice: -
 start-commit: none
 updated: 2026-12-17
@@ -37,6 +37,8 @@ updated: 2026-12-17
 
 - 2026-12-17 second review (fresh agent, whole tree): 3 must-fix (small matrices called singular, solve returning a root that does not exist, no equality for complex or matrices in lists) and 2 cheap should-fix (complex sqrt precision, det of nan) fixed with tests; other should-fix items and some notes are under Later
 
+- 2026-12-17 shipped: review fixes merged into main; spec now says a plot graphs one function. Lessons are tests, no new CLAUDE.md line. Later is the backlog
+
 ## Later
 - goal 9 is partial: COM pointers and HANDLEs carry no [[owner]]
 - import errors do not say why (missing, too large, locked)
@@ -60,7 +62,6 @@ updated: 2026-12-17
 - Stop during a plot's first sampling leaves the panel on "Plotting..."
 - an error in a function from the input or an earlier run selects the wrong editor line
 - import refuses a file of exactly 1 MiB, which the editor can save
-- spec says a plot can graph several functions; plot takes one
 - choose accepts negative and non-whole numbers
 - y = let p = plot(sin, 0, 1) in nope fails but still replaces the plot
 - no automated tests for src/engine or the UI

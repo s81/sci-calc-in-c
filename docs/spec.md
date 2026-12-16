@@ -56,6 +56,6 @@ installing a large maths package.
 - Session: the definitions and history of one running app.
 - Built-in: a function implemented in C.
 - Library: a `.calc` file of definitions, loaded with `import`.
-- Plot: the graph of one or more functions of one variable.
+- Plot: the graph of one function of one variable.
 
 ## Open questions
