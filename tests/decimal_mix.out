@@ -1,0 +1,1 @@
+error 1:1: cannot mix a decimal with a fraction: write 0.5d or real(x)

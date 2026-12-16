@@ -112,19 +112,6 @@ static bool lookup(Session *session, const Node *node, const Env *env, Value *re
     return true;
 }
 
-static bool number_operand(Session *session, const Node *node, Env *env, double *number)
-{
-    Value value;
-    if (!evaluate(session, node, env, &value))
-        return false;
-    if (value.kind != VALUE_NUMBER) {
-        value_release(&session->heap, value);
-        return fail(session, node, "expected a number");
-    }
-    *number = value.number;
-    return true;
-}
-
 // Recursion is bounded by VALUE_DEPTH_LIMIT. Functions cannot be compared.
 static bool values_equal(Value a, Value b, bool *comparable)
 {
@@ -147,7 +134,53 @@ static bool values_equal(Value a, Value b, bool *comparable)
     return true;
 }
 
-static bool evaluate_equality(Session *session, const Node *node, Env *env, Value *result)
+static bool is_number(Value value) { return value.kind == VALUE_NUMBER || value.kind == VALUE_DECIMAL; }
+
+static bool equality(Session *session, const Node *node, Value left, Value right, Value *result)
+{
+    bool comparable = true;
+    bool equal = values_equal(left, right, &comparable);
+    if (!comparable)
+        return fail(session, node, "can only compare two values of the same type of data");
+    *result = (Value){VALUE_BOOL, .boolean = equal == (node->op == OP_EQUAL)};
+    return true;
+}
+
+static Value arithmetic(Operator op, double a, double b)
+{
+    switch (op) {
+    case OP_ADD: return (Value){VALUE_NUMBER, .number = a + b};
+    case OP_SUBTRACT: return (Value){VALUE_NUMBER, .number = a - b};
+    case OP_MULTIPLY: return (Value){VALUE_NUMBER, .number = a * b};
+    case OP_DIVIDE: return (Value){VALUE_NUMBER, .number = a / b};
+    case OP_POWER: return (Value){VALUE_NUMBER, .number = pow(a, b)};
+    case OP_LESS: return (Value){VALUE_BOOL, .boolean = a < b};
+    case OP_LESS_EQUAL: return (Value){VALUE_BOOL, .boolean = a <= b};
+    case OP_GREATER: return (Value){VALUE_BOOL, .boolean = a > b};
+    default: return (Value){VALUE_BOOL, .boolean = a >= b};
+    }
+}
+
+static bool combine(Session *session, const Node *node, Value left, Value right, Value *result)
+{
+    bool compares = node->op == OP_EQUAL || node->op == OP_NOT_EQUAL;
+    bool numbers = is_number(left) && is_number(right);
+    // There is no decimal power: ^ works on doubles.
+    if (numbers && node->op != OP_POWER &&
+        (left.kind == VALUE_DECIMAL || right.kind == VALUE_DECIMAL))
+        return decimal_binary(session, node, left, right, result);
+    if (compares)
+        return equality(session, node, left, right, result);
+    double a, b;
+    if (!value_real(left, &a))
+        return fail(session, node->left, "expected a number");
+    if (!value_real(right, &b))
+        return fail(session, node->right, "expected a number");
+    *result = arithmetic(node->op, a, b);
+    return true;
+}
+
+static bool evaluate_binary(Session *session, const Node *node, Env *env, Value *result)
 {
     Value left, right;
     if (!evaluate(session, node->left, env, &left))
@@ -156,34 +189,26 @@ static bool evaluate_equality(Session *session, const Node *node, Env *env, Valu
         value_release(&session->heap, left);
         return false;
     }
-    bool comparable = true;
-    bool equal = values_equal(left, right, &comparable);
+    bool ok = combine(session, node, left, right, result);
     value_release(&session->heap, left);
     value_release(&session->heap, right);
-    if (!comparable)
-        return fail(session, node, "can only compare two values of the same type of data");
-    *result = (Value){VALUE_BOOL, .boolean = equal == (node->op == OP_EQUAL)};
-    return true;
+    return ok;
 }
 
-static bool evaluate_binary(Session *session, const Node *node, Env *env, Value *result)
+static bool evaluate_negate(Session *session, const Node *node, Env *env, Value *result)
 {
-    if (node->op == OP_EQUAL || node->op == OP_NOT_EQUAL)
-        return evaluate_equality(session, node, env, result);
-    double a, b;
-    if (!number_operand(session, node->left, env, &a) || !number_operand(session, node->right, env, &b))
+    Value value;
+    if (!evaluate(session, node->left, env, &value))
         return false;
-    switch (node->op) {
-    case OP_ADD: *result = (Value){VALUE_NUMBER, .number = a + b}; break;
-    case OP_SUBTRACT: *result = (Value){VALUE_NUMBER, .number = a - b}; break;
-    case OP_MULTIPLY: *result = (Value){VALUE_NUMBER, .number = a * b}; break;
-    case OP_DIVIDE: *result = (Value){VALUE_NUMBER, .number = a / b}; break;
-    case OP_POWER: *result = (Value){VALUE_NUMBER, .number = pow(a, b)}; break;
-    case OP_LESS: *result = (Value){VALUE_BOOL, .boolean = a < b}; break;
-    case OP_LESS_EQUAL: *result = (Value){VALUE_BOOL, .boolean = a <= b}; break;
-    case OP_GREATER: *result = (Value){VALUE_BOOL, .boolean = a > b}; break;
-    default: *result = (Value){VALUE_BOOL, .boolean = a >= b}; break;
+    if (value.kind == VALUE_DECIMAL) {
+        *result = decimal_negate(value);
+        return true;
     }
+    if (value.kind != VALUE_NUMBER) {
+        value_release(&session->heap, value);
+        return fail(session, node->left, "expected a number");
+    }
+    *result = (Value){VALUE_NUMBER, .number = -value.number};
     return true;
 }
 
@@ -256,12 +281,17 @@ static bool call_builtin(Session *session, const Node *at, Value function, size_
     if (count != arity)
         return fail(session, at, "%s expects %zu argument%s, got %zu", builtin->name, arity,
                     arity == 1 ? "" : "s", count);
+    if (arguments[0].kind == VALUE_DECIMAL && builtin->decimal != DECIMAL_AS_DOUBLE) {
+        *result = builtin->decimal == DECIMAL_ROOT ? decimal_root(arguments[0])
+                                                   : decimal_absolute(arguments[0]);
+        return true;
+    }
+    double x[2] = {};
     for (size_t i = 0; i < count; i++)
-        if (arguments[i].kind != VALUE_NUMBER)
+        if (!value_real(arguments[i], &x[i]))
             return fail(session, at, "%s expects a number", builtin->name);
-    double x = arguments[0].number;
-    *result = (Value){VALUE_NUMBER, .number = arity == 1 ? builtin->apply(x)
-                                                         : builtin->apply2(x, arguments[1].number)};
+    *result = (Value){VALUE_NUMBER,
+                      .number = arity == 1 ? builtin->apply(x[0]) : builtin->apply2(x[0], x[1])};
     return true;
 }
 
@@ -341,13 +371,8 @@ static bool evaluate_simple(Session *session, const Node *node, Env *env, Value 
     case NODE_NAME: return lookup(session, node, env, result);
     case NODE_LIST: return evaluate_list(session, node, env, result);
     case NODE_LAMBDA: return evaluate_lambda(session, node, env, result);
-    case NODE_NEGATE: {
-        double number;
-        if (!number_operand(session, node->left, env, &number))
-            return false;
-        *result = (Value){VALUE_NUMBER, .number = -number};
-        return true;
-    }
+    case NODE_DECIMAL: *result = decimal_parse(node->name); return true;
+    case NODE_NEGATE: return evaluate_negate(session, node, env, result);
     default: return evaluate_binary(session, node, env, result);
     }
 }

@@ -48,5 +48,12 @@ const char *core_name(int core);
 bool call_method(Session *session, const Node *at, const NumericMethod *method, size_t count,
                  const Value *arguments, Value *result);
 
+Value decimal_parse(const char *digits);
+bool decimal_binary(Session *session, const Node *node, Value a, Value b, Value *result);
+Value decimal_negate(Value value);
+Value decimal_absolute(Value value);
+Value decimal_root(Value value);
+[[owner]] char *decimal_text(Value value);
+
 // The text of a value, or null if out of memory. The caller frees it.
 [[owner]] char *format_value(Value value);

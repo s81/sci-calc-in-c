@@ -3,13 +3,17 @@
 
 #include <math.h>
 
+// Decimal arguments are converted before the call.
+static double real(double x) { return x; }
+
 static const MathFunction FUNCTIONS[] = {
     {"sin", sin},       {"cos", cos},       {"tan", tan},       {"asin", asin},
     {"acos", acos},     {"atan", atan},     {"sinh", sinh},     {"cosh", cosh},
     {"tanh", tanh},     {"asinh", asinh},   {"acosh", acosh},   {"atanh", atanh},
     {"exp", exp},       {"ln", log},        {"log10", log10},   {"log2", log2},
-    {"sqrt", sqrt},     {"cbrt", cbrt},     {"gamma", tgamma},  {"lgamma", lgamma},
-    {"floor", floor},   {"ceil", ceil},     {"round", round},   {"abs", fabs},
+    {"sqrt", sqrt, .decimal = DECIMAL_ROOT},     {"cbrt", cbrt},     {"gamma", tgamma},  {"lgamma", lgamma},
+    {"floor", floor},   {"ceil", ceil},     {"round", round},   {"abs", fabs, .decimal = DECIMAL_ABSOLUTE},
+    {"real", real},
     {"atan2", .apply2 = atan2}, {"hypot", .apply2 = hypot}, {"mod", .apply2 = fmod},
 };
 

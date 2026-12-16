@@ -101,9 +101,9 @@ static bool fold(Session *session, const Node *at, const Value *arguments, Value
 // The whole numbers or unit steps from first to last, both included.
 static bool range(Session *session, const Node *at, const Value *arguments, Value *result)
 {
-    if (arguments[0].kind != VALUE_NUMBER || arguments[1].kind != VALUE_NUMBER)
+    double first, last;
+    if (!value_real(arguments[0], &first) || !value_real(arguments[1], &last))
         return fail(session, at, "range expects two numbers");
-    double first = arguments[0].number, last = arguments[1].number;
     if (!isfinite(first) || !isfinite(last))
         return fail(session, at, "range expects finite numbers");
     double steps = floor(last - first) + 1;
@@ -120,11 +120,12 @@ static bool range(Session *session, const Node *at, const Value *arguments, Valu
 
 static bool get(Session *session, const Node *at, const List *list, Value index, Value *result)
 {
-    if (index.kind != VALUE_NUMBER || index.number != floor(index.number))
+    double i;
+    if (!value_real(index, &i) || i != floor(i))
         return fail(session, at, "get expects a whole number as index");
-    if (index.number < 0 || index.number >= (double)list->count)
-        return fail(session, at, "index %.15g is outside the list", index.number);
-    *result = value_retain(list->items[(size_t)index.number]);
+    if (i < 0 || i >= (double)list->count)
+        return fail(session, at, "index %.15g is outside the list", i);
+    *result = value_retain(list->items[(size_t)i]);
     return true;
 }
 
@@ -154,11 +155,10 @@ static bool call_real(void *context, const double *x, double *y)
         arguments[i] = (Value){VALUE_NUMBER, .number = x[i]};
     if (!apply(callee->session, callee->at, callee->function, callee->arity, arguments, &result))
         return false;
-    if (result.kind != VALUE_NUMBER) {
+    if (!value_real(result, y)) {
         value_release(&callee->session->heap, result);
         return fail(callee->session, callee->at, "the function must give a number");
     }
-    *y = result.number;
     return true;
 }
 
@@ -180,9 +180,8 @@ bool call_method(Session *session, const Node *at, const NumericMethod *method, 
                     method->function_arity, method->function_arity == 1 ? "" : "s");
     double numbers[3], number;
     for (size_t i = 1; i < count; i++) {
-        if (arguments[i].kind != VALUE_NUMBER)
+        if (!value_real(arguments[i], &numbers[i - 1]))
             return fail(session, at, "%s expects numbers after the function", method->name);
-        numbers[i - 1] = arguments[i].number;
     }
     Callee callee = {session, at, arguments[0], method->function_arity};
     const char *failure = method->run(call_real, &callee, numbers, &number);
@@ -205,11 +204,10 @@ static bool value_at(Session *session, const Node *at, Value function, double x,
     Value argument = {VALUE_NUMBER, .number = x}, result;
     if (!apply(session, at, function, 1, &argument, &result))
         return false;
-    if (result.kind != VALUE_NUMBER) {
+    if (!value_real(result, y)) {
         value_release(&session->heap, result);
         return fail(session, at, "the plotted function must give a number");
     }
-    *y = result.number;
     return true;
 }
 
@@ -219,9 +217,9 @@ static bool plot(Session *session, const Node *at, const Value *arguments, Value
     Value function = arguments[0];
     if (!takes_one_argument(function))
         return fail(session, at, "plot expects a function of one number");
-    if (arguments[1].kind != VALUE_NUMBER || arguments[2].kind != VALUE_NUMBER)
+    double x0, x1, y;
+    if (!value_real(arguments[1], &x0) || !value_real(arguments[2], &x1))
         return fail(session, at, "plot expects numbers for the range");
-    double x0 = arguments[1].number, x1 = arguments[2].number, y;
     if (!(isfinite(x0) && isfinite(x1) && x0 < x1))
         return fail(session, at, "expected a range with start below end");
     // A function that fails everywhere is reported rather than drawn as nothing.

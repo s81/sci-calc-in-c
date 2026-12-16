@@ -62,6 +62,13 @@ static void write_value(Writer *out, Value value)
     switch (value.kind) {
     case VALUE_NUMBER: write_number(out, value.number); break;
     case VALUE_BOOL: write(out, value.boolean ? "true" : "false"); break;
+    case VALUE_DECIMAL: {
+        char *digits = decimal_text(value);
+        if (digits)
+            write(out, digits);
+        free(digits);
+        break;
+    }
     case VALUE_PLOT: write(out, "<plot>"); break;
     case VALUE_BUILTIN:
     case VALUE_CORE:

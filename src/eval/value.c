@@ -82,6 +82,19 @@ List *list_new(Heap *heap, size_t count)
     return list;
 }
 
+bool value_real(Value value, double *real)
+{
+    if (value.kind == VALUE_NUMBER) {
+        *real = value.number;
+        return true;
+    }
+    if (value.kind != VALUE_DECIMAL)
+        return false;
+    tcc_dec_ctx context = {TCC_DEC_NEAREST_EVEN, 0};
+    *real = tcc_d128_to_double(value.decimal, &context);
+    return true;
+}
+
 int value_depth(Value value)
 {
     if (value.kind == VALUE_LIST)

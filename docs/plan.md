@@ -52,7 +52,8 @@ Proves it: known-value tests (ODE 1e-6); no-convergence error test.
 Touches: math, lib
 Risk: choosing tolerances that meet the error targets.
 
-## Slice 7: Decimal — todo
+## Slice 7: Decimal — done
+Proof: `tests/decimal*.calc` cover exactness and each mix rule.
 Goal: `1.5d` literals, decimal arithmetic, `sqrt`, `real(x)`, the mix rules.
 Proves it: `0.1d + 0.2d == 0.3d` true, `0.1 + 0.2 == 0.3` false, one test per mix rule.
 Touches: syntax, eval, third_party/tcc_decimal.h

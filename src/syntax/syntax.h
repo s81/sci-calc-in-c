@@ -21,6 +21,7 @@ typedef enum {
     NODE_LAMBDA, // (items...) -> left
     NODE_LIST,   // [items...]
     NODE_STRING, // the text is in name
+    NODE_DECIMAL, // the digits are in name
     NODE_IMPORT, // import "name"
 } NodeKind;
 

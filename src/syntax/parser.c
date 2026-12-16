@@ -6,7 +6,7 @@
 
 enum { NESTING_LIMIT = 1000 };
 
-typedef enum { TOKEN_END, TOKEN_SEPARATOR, TOKEN_NUMBER, TOKEN_NAME, TOKEN_STRING, TOKEN_SYMBOL } TokenKind;
+typedef enum { TOKEN_END, TOKEN_SEPARATOR, TOKEN_NUMBER, TOKEN_DECIMAL, TOKEN_NAME, TOKEN_STRING, TOKEN_SYMBOL } TokenKind;
 
 typedef struct {
     TokenKind kind;
@@ -82,7 +82,13 @@ static void next(Parser *p)
         char *end;
         t->kind = TOKEN_NUMBER;
         t->number = strtod(p->at, &end);
-        step(p, (size_t)(end - p->at));
+        t->start = p->at;
+        t->length = (int)(end - p->at);
+        step(p, (size_t)t->length);
+        if (*p->at == 'd' && !is_letter(p->at[1]) && !is_digit(p->at[1])) {
+            t->kind = TOKEN_DECIMAL;
+            step(p, 1);
+        }
     } else if (c == '"') {
         size_t length = strcspn(p->at + 1, "\"\n");
         if (p->at[1 + length] != '"') {
@@ -247,8 +253,9 @@ static Node *primary(Parser *p)
         next(p);
         return node;
     }
-    if (p->token.kind == TOKEN_STRING) {
-        Node *node = new_node(p, NODE_STRING, line, column);
+    if (p->token.kind == TOKEN_STRING || p->token.kind == TOKEN_DECIMAL) {
+        NodeKind kind = p->token.kind == TOKEN_STRING ? NODE_STRING : NODE_DECIMAL;
+        Node *node = new_node(p, kind, line, column);
         if (!node || !(node->name = copy_name(p)))
             return nullptr;
         next(p);

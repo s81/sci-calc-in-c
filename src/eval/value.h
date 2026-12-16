@@ -1,6 +1,7 @@
 #pragma once
 #include "eval.h"
 #include "../syntax/syntax.h"
+#include "../../third_party/tcc_decimal.h"
 
 // Heap objects are immutable and reference counted. They cannot form cycles:
 // a binding is made after its value, and globals are looked up by name.
@@ -27,6 +28,7 @@ typedef struct String String;
 typedef enum {
     VALUE_NUMBER,
     VALUE_BOOL,
+    VALUE_DECIMAL,
     VALUE_PLOT,
     VALUE_BUILTIN, // a MathFunction
     VALUE_CORE,    // a built-in of the language, see library.c
@@ -41,6 +43,7 @@ typedef struct {
     union {
         double number;
         bool boolean;
+        tcc_dec128 decimal;
         int core;
         const MathFunction *builtin;
         const NumericMethod *method;
@@ -87,6 +90,9 @@ String *string_new(Heap *heap, const char *text, size_t length);
 List *list_new(Heap *heap, size_t count);
 // Sets the depth from the items; false if it is over the limit.
 bool list_seal(List *list);
+
+// The value as a double, if it is a number of either kind.
+bool value_real(Value value, double *real);
 
 int value_depth(Value value);
 Value value_retain(Value value);

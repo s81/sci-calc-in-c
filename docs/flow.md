@@ -1,6 +1,6 @@
 # Flow
 stage: build-slice
-slice: 7
+slice: 8
 start-commit: none
 updated: 2026-12-16
 
@@ -22,6 +22,8 @@ updated: 2026-12-16
 - 2026-12-16 slice 4 done
 
 - 2026-12-16 slices 5 and 6 done
+
+- 2026-12-16 slice 7 done
 
 ## Later
 - plot zoom and pan act on x only; y follows the samples
