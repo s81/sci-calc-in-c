@@ -1,0 +1,4 @@
+LIBRARY dwrite.dll
+
+EXPORTS
+DWriteCreateFactory

@@ -1,5 +1,6 @@
 // Runs one .calc file and compares the output with the .out file beside it.
 #include "../src/eval/eval.h"
+#include "../src/math/builtins.h"
 
 #include <process.h>
 #include <stdio.h>
@@ -24,8 +25,8 @@ static void collect(void *context, const char *line)
     out->length += (size_t)n;
 }
 
-// A test still running after this long is stopped, which tests session_stop.
-enum { PATIENCE_MS = 2000 };
+// stop*.calc are stopped quickly, which tests session_stop; others may not hang.
+enum { STOP_AFTER_MS = 1000, TIMEOUT_MS = 60000 };
 
 typedef struct {
     Session *session;
@@ -41,13 +42,14 @@ static unsigned __stdcall run(void *argument)
 }
 
 // Runs on a thread with the same stack as the app's, so depth limits are real.
-static bool run_on_thread(Job *job)
+static bool run_on_thread(Job *job, DWORD patience, bool *timed_out)
 {
     HANDLE thread = (HANDLE)_beginthreadex(nullptr, EVAL_STACK_BYTES, run, job,
                                            STACK_SIZE_PARAM_IS_A_RESERVATION, nullptr);
     if (!thread)
         return false;
-    if (WaitForSingleObject(thread, PATIENCE_MS) == WAIT_TIMEOUT) {
+    *timed_out = WaitForSingleObject(thread, patience) == WAIT_TIMEOUT;
+    if (*timed_out) {
         session_stop(job->session);
         WaitForSingleObject(thread, INFINITE);
     }
@@ -89,11 +91,17 @@ int main(int argc, char **argv)
     [[owner]] Session *session = session_new();
     if (!session)
         return 1;
+    bool registered = math_register(session);
     Job job = {session, source, &out};
-    bool started = run_on_thread(&job);
+    bool stop_test = strstr(argv[1], "stop") != nullptr, timed_out = false;
+    bool started = registered && run_on_thread(&job, stop_test ? STOP_AFTER_MS : TIMEOUT_MS, &timed_out);
     size_t leaked = session_free(session);
     if (!started)
         return 1;
+    if (timed_out && !stop_test) {
+        printf("FAIL %s: timed out\n", argv[1]);
+        return 1;
+    }
     if (leaked) {
         printf("FAIL %s: %zu objects leaked\n", argv[1], leaked);
         return 1;

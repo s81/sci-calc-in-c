@@ -8,6 +8,8 @@
 #include <stdlib.h>
 #include <string.h>
 
+static const MathFunction PLOT = {"plot", nullptr};
+
 // Nested evaluations, not counting tail calls. Fits well inside EVAL_STACK_BYTES.
 enum { DEPTH_LIMIT = 100000 };
 
@@ -23,12 +25,14 @@ struct Session {
     int depth;
     atomic_bool stop;
     Error error; // line 0: the error has no position
+    Plot plot;   // serial 0: nothing plotted
+    Value plotted;
 };
 
-Session *session_new(void) { return calloc(1, sizeof(Session)); }
-
-size_t session_free(Session *session)
+size_t session_free([[owner]] Session *session)
 {
+    if (session->plot.serial)
+        value_release(&session->live, session->plotted);
     for (size_t i = 0; i < session->count; i++) {
         value_release(&session->live, session->globals[i].value);
         free(session->globals[i].name);
@@ -97,6 +101,34 @@ static bool lookup(Session *session, const Node *node, const Env *env, Value *re
     return true;
 }
 
+Session *session_new(void)
+{
+    [[owner]] Session *session = calloc(1, sizeof *session);
+    if (!session)
+        return nullptr;
+    if (!session_add_function(session, &PLOT)) {
+        session_free(session);
+        return nullptr;
+    }
+    return session;
+}
+
+static bool add_global(Session *session, const char *name, Value value)
+{
+    Node node = {.name = (char *)name};
+    return define_global(session, &node, value);
+}
+
+bool session_add_function(Session *session, const MathFunction *function)
+{
+    return add_global(session, function->name, (Value){VALUE_BUILTIN, .builtin = function});
+}
+
+bool session_add_constant(Session *session, const char *name, double value)
+{
+    return add_global(session, name, (Value){VALUE_NUMBER, .number = value});
+}
+
 static bool evaluate(Session *session, const Node *node, Env *env, Value *result);
 
 static bool number_operand(Session *session, const Node *node, Env *env, double *number)
@@ -150,6 +182,85 @@ static bool evaluate_binary(Session *session, const Node *node, Env *env, Value 
     case OP_GREATER: *result = (Value){VALUE_BOOL, .boolean = a > b}; break;
     default: *result = (Value){VALUE_BOOL, .boolean = a >= b}; break;
     }
+    return true;
+}
+
+static bool takes_one_argument(Value function)
+{
+    if (function.kind == VALUE_BUILTIN)
+        return function.builtin->apply != nullptr;
+    return function.kind == VALUE_FUNCTION && function.function->definition->item_count == 1;
+}
+
+// Calls a one-argument function from C; a non-number result is an error.
+static bool apply_number(Session *session, Value function, double x, double *y)
+{
+    if (function.kind == VALUE_BUILTIN) {
+        *y = function.builtin->apply(x);
+        return true;
+    }
+    const Node *definition = function.function->definition;
+    Env *frame = env_bind(&session->live, definition->items[0]->name,
+                          (Value){VALUE_NUMBER, .number = x}, nullptr);
+    if (!frame)
+        return fail(session, definition, "out of memory");
+    bool ok = number_operand(session, definition->left, frame, y);
+    env_release(&session->live, frame);
+    return ok;
+}
+
+// A function that fails everywhere is reported rather than drawn as nothing.
+static bool check_plottable(Session *session, Value function, double x0, double x1)
+{
+    enum { PROBES = 5 };
+    for (int i = 0; i < PROBES; i++) {
+        double y;
+        if (apply_number(session, function, x0 + (x1 - x0) * i / (PROBES - 1), &y))
+            return true;
+        if (atomic_load(&session->stop))
+            break;
+    }
+    return false;
+}
+
+static bool evaluate_plot(Session *session, const Node *call, Env *env, Value *result)
+{
+    if (call->item_count != 3)
+        return fail(session, call, "plot expects 3 arguments, got %zu", call->item_count);
+    Value function;
+    if (!evaluate(session, call->items[0], env, &function))
+        return false;
+    double x0, x1;
+    bool ok = number_operand(session, call->items[1], env, &x0) &&
+              number_operand(session, call->items[2], env, &x1);
+    if (ok && !takes_one_argument(function))
+        ok = fail(session, call->items[0], "expected a function of one number");
+    if (ok && !(isfinite(x0) && isfinite(x1) && x0 < x1))
+        ok = fail(session, call->items[1], "expected a range with start below end");
+    ok = ok && check_plottable(session, function, x0, x1);
+    if (!ok) {
+        value_release(&session->live, function);
+        return false;
+    }
+    if (session->plot.serial)
+        value_release(&session->live, session->plotted);
+    session->plotted = function;
+    session->plot = (Plot){session->plot.serial + 1, x0, x1};
+    *result = (Value){.kind = VALUE_PLOT};
+    return true;
+}
+
+static bool evaluate_builtin(Session *session, const Node *call, const MathFunction *builtin,
+                             Env *env, Value *result)
+{
+    if (!builtin->apply)
+        return evaluate_plot(session, call, env, result);
+    if (call->item_count != 1)
+        return fail(session, call, "%s expects 1 argument, got %zu", builtin->name, call->item_count);
+    double x;
+    if (!number_operand(session, call->items[0], env, &x))
+        return false;
+    *result = (Value){VALUE_NUMBER, .number = builtin->apply(x)};
     return true;
 }
 
@@ -221,6 +332,10 @@ static bool evaluate_tail(Session *session, const Node *node, Env *env, Value *r
             Value callee;
             if (!evaluate(session, node->left, frame, &callee))
                 break;
+            if (callee.kind == VALUE_BUILTIN) {
+                ok = evaluate_builtin(session, node, callee.builtin, frame, result);
+                break;
+            }
             if (callee.kind != VALUE_FUNCTION) {
                 value_release(&session->live, callee);
                 fail(session, node, "expected a function");
@@ -286,6 +401,10 @@ static void format_value(char *text, size_t size, Value value)
                                      definition->items[i]->name);
         if (used < size)
             snprintf(text + used, size - used, ")>");
+    } else if (value.kind == VALUE_BUILTIN) {
+        snprintf(text, size, "<function %s>", value.builtin->name);
+    } else if (value.kind == VALUE_PLOT) {
+        snprintf(text, size, "<plot>");
     } else if (isnan(value.number)) { // msvcrt spells infinity "1.#INF"
         snprintf(text, size, "nan");
     } else if (isinf(value.number)) {
@@ -340,4 +459,25 @@ bool session_run(Session *session, const char *source, Emit emit, void *context)
         emit_error(&session->error, emit, context);
     code_release(&session->live, code);
     return ok;
+}
+
+bool session_plot(const Session *session, Plot *plot)
+{
+    *plot = session->plot;
+    return session->plot.serial != 0;
+}
+
+bool session_sample(Session *session, double x0, double x1, size_t count, double *values)
+{
+    if (!session->plot.serial || count < 2)
+        return false;
+    atomic_store(&session->stop, false);
+    for (size_t i = 0; i < count; i++) {
+        double x = x0 + (x1 - x0) * (double)i / (double)(count - 1);
+        if (!apply_number(session, session->plotted, x, &values[i]))
+            values[i] = NAN;
+        if (atomic_load(&session->stop))
+            return false;
+    }
+    return true;
 }

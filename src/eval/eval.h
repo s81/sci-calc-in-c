@@ -6,6 +6,18 @@ enum { EVAL_STACK_BYTES = 256 * 1024 * 1024 };
 
 typedef struct Session Session;
 
+// A function of one number implemented in C. The table must outlive the session.
+typedef struct {
+    const char *name;
+    double (*apply)(double);
+} MathFunction;
+
+// The plot most recently made by plot().
+typedef struct {
+    unsigned serial; // changes with every new plot
+    double x0, x1;
+} Plot;
+
 // Receives one line of output: a statement's result or an error message.
 typedef void (*Emit)(void *context, const char *line);
 
@@ -16,3 +28,13 @@ size_t session_free([[owner]] Session *session);
 bool session_run(Session *session, const char *source, Emit emit, void *context);
 // Stops the running evaluation. May be called from any thread.
 void session_stop(Session *session);
+
+// False if out of memory.
+bool session_add_function(Session *session, const MathFunction *function);
+bool session_add_constant(Session *session, const char *name, double value);
+
+// False if nothing has been plotted.
+bool session_plot(const Session *session, Plot *plot);
+// Writes count (at least 2) values of the plotted function, evenly spaced from
+// x0 to x1; NaN where it fails. False if there is no plot or it was stopped.
+bool session_sample(Session *session, double x0, double x1, size_t count, double *values);

@@ -1,4 +1,5 @@
 #pragma once
+#include "eval.h"
 #include "../syntax/syntax.h"
 
 // Heap objects are immutable and reference counted. They cannot form cycles:
@@ -16,7 +17,8 @@ typedef struct {
     Code *code;
 } Function;
 
-typedef enum { VALUE_NUMBER, VALUE_BOOL, VALUE_FUNCTION } ValueKind;
+// VALUE_BUILTIN with a null apply is plot(). VALUE_PLOT is what plot() returns.
+typedef enum { VALUE_NUMBER, VALUE_BOOL, VALUE_FUNCTION, VALUE_BUILTIN, VALUE_PLOT } ValueKind;
 
 typedef struct {
     ValueKind kind;
@@ -24,6 +26,7 @@ typedef struct {
         double number;
         bool boolean;
         Function *function;
+        const MathFunction *builtin;
     };
 } Value;
 

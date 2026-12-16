@@ -22,7 +22,8 @@ Stop button halts an endless tail call.
 Touches: syntax, eval, engine, ui
 Risk: reference counting with tail calls.
 
-## Slice 3: Plot — todo
+## Slice 3: Plot — done
+Proof: vtable asserts build; `plot_test.c` checks sample values; screenshots of `plot(sin,-pi,pi)` before and after keyboard zoom and pan. Wheel and drag are not automated.
 Goal: `plot(f, a, b)` draws in a Direct2D panel; zoom and pan resample.
 Proves it: vtable `static_assert`s build; test of sample values; screenshot of
 `plot(sin, -pi, pi)` after zoom.

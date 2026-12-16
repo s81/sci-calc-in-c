@@ -1,5 +1,6 @@
 #include "engine.h"
 #include "../eval/eval.h"
+#include "../math/builtins.h"
 
 #include <process.h>
 #include <stdio.h>
@@ -22,6 +23,12 @@ static struct {
     HANDLE wake, thread;
     Request *first, *last;
     bool quit;
+    struct {
+        bool pending;
+        double x0, x1;
+        size_t count;
+    } resample;
+    unsigned plot_serial; // the last plot announced; used by the worker only
     Session *session;
     Reply reply;
     void *context;
@@ -46,7 +53,7 @@ static void append_line(void *context, const char *line)
     text->data[text->length] = '\0';
 }
 
-static Request *take_request(bool *quit)
+static Request *take_request(void)
 {
     EnterCriticalSection(&engine.lock);
     Request *request = engine.first;
@@ -55,37 +62,87 @@ static Request *take_request(bool *quit)
         if (!engine.first)
             engine.last = nullptr;
     }
-    *quit = engine.quit;
     LeaveCriticalSection(&engine.lock);
     return request;
+}
+
+void message_free(Message *message)
+{
+    free(message->text);
+    free(message->samples);
+    free(message);
+}
+
+// A reply that does not fit in memory is dropped.
+static void send(Message contents)
+{
+    Message *message = malloc(sizeof *message);
+    if (!message) {
+        free(contents.text);
+        free(contents.samples);
+        return;
+    }
+    *message = contents;
+    engine.reply(engine.context, message);
+}
+
+static void evaluate(const char *source)
+{
+    Text text = {};
+    size_t size = strlen(source) + 3;
+    char *echo = malloc(size);
+    if (echo) {
+        snprintf(echo, size, "> %s", source);
+        append_line(&text, echo);
+        free(echo);
+    }
+    session_run(engine.session, source, append_line, &text);
+    if (text.data)
+        send((Message){.kind = MESSAGE_TEXT, .text = text.data});
+
+    Plot plot;
+    if (session_plot(engine.session, &plot) && plot.serial != engine.plot_serial) {
+        engine.plot_serial = plot.serial;
+        send((Message){.kind = MESSAGE_NEW_PLOT, .x0 = plot.x0, .x1 = plot.x1});
+    }
+}
+
+static void sample(double x0, double x1, size_t count)
+{
+    double *samples = malloc(count * sizeof *samples);
+    if (!samples)
+        return;
+    if (!session_sample(engine.session, x0, x1, count, samples)) {
+        free(samples);
+        return;
+    }
+    send((Message){.kind = MESSAGE_SAMPLES, .x0 = x0, .x1 = x1, .samples = samples, .count = count});
 }
 
 static unsigned __stdcall work(void *)
 {
     for (;;) {
         WaitForSingleObject(engine.wake, INFINITE);
-        bool quit;
-        Request *request = take_request(&quit);
-        if (quit) {
-            free(request);
+        EnterCriticalSection(&engine.lock);
+        bool quit = engine.quit;
+        LeaveCriticalSection(&engine.lock);
+        if (quit)
             return 0;
-        }
-        if (!request)
+
+        Request *request = take_request();
+        if (request) {
+            evaluate(request->source);
+            free(request);
             continue;
-        Text text = {};
-        char echo[8];
-        snprintf(echo, sizeof echo, "> ");
-        size_t size = strlen(request->source) + sizeof echo;
-        char *first = malloc(size);
-        if (first) {
-            snprintf(first, size, "%s%s", echo, request->source);
-            append_line(&text, first);
-            free(first);
         }
-        session_run(engine.session, request->source, append_line, &text);
-        free(request);
-        if (text.data)
-            engine.reply(engine.context, text.data);
+        EnterCriticalSection(&engine.lock);
+        bool pending = engine.resample.pending;
+        double x0 = engine.resample.x0, x1 = engine.resample.x1;
+        size_t count = engine.resample.count;
+        engine.resample.pending = false;
+        LeaveCriticalSection(&engine.lock);
+        if (pending)
+            sample(x0, x1, count);
     }
 }
 
@@ -94,7 +151,7 @@ bool engine_start(Reply reply, void *context)
     engine.reply = reply;
     engine.context = context;
     engine.session = session_new();
-    if (!engine.session)
+    if (!engine.session || !math_register(engine.session))
         return false;
     InitializeCriticalSection(&engine.lock);
     engine.wake = CreateSemaphoreW(nullptr, 0, 0x7FFFFFFF, nullptr);
@@ -124,6 +181,17 @@ bool engine_eval(const char *source)
     return true;
 }
 
+void engine_resample(double x0, double x1, size_t count)
+{
+    EnterCriticalSection(&engine.lock);
+    engine.resample.pending = true;
+    engine.resample.x0 = x0;
+    engine.resample.x1 = x1;
+    engine.resample.count = count;
+    LeaveCriticalSection(&engine.lock);
+    ReleaseSemaphore(engine.wake, 1, nullptr);
+}
+
 void engine_stop(void) { session_stop(engine.session); }
 
 void engine_shutdown(void)
@@ -138,8 +206,7 @@ void engine_shutdown(void)
         engine_stop();
     CloseHandle(engine.thread);
     CloseHandle(engine.wake);
-    bool quit;
-    for (Request *request = take_request(&quit); request; request = take_request(&quit))
+    for (Request *request = take_request(); request; request = take_request())
         free(request);
     DeleteCriticalSection(&engine.lock);
     session_free(engine.session);

@@ -1,4 +1,5 @@
 #include "../engine/engine.h"
+#include "plot.h"
 
 #include <stdlib.h>
 #include <wchar.h>
@@ -6,7 +7,7 @@
 
 enum { WM_REPLY = WM_APP, HISTORY_ID = 1, INPUT_ID, STOP_ID, STOP_WIDTH = 72, INPUT_HEIGHT = 28, MARGIN = 8 };
 
-static HWND history, input, stop;
+static HWND history, input, stop, plot;
 static WNDPROC edit_procedure;
 
 static void show_error(const wchar_t *message)
@@ -14,10 +15,11 @@ static void show_error(const wchar_t *message)
     MessageBoxW(nullptr, message, L"sci-calc", MB_ICONERROR);
 }
 
-static void on_reply(void *context, char *text)
+// message is unannotated: ownership passes through an LPARAM, which the checker cannot follow.
+static void on_reply(void *context, Message *message)
 {
-    if (!PostMessageW((HWND)context, WM_REPLY, 0, (LPARAM)text))
-        free(text); // the window is gone
+    if (!PostMessageW((HWND)context, WM_REPLY, 0, (LPARAM)message))
+        message_free(message); // the window is gone
 }
 
 // Appends UTF-8 text to the history, turning "\n" into the edit control's "\r\n".
@@ -46,6 +48,16 @@ static void append_history(const char *text)
     SendMessageW(history, EM_REPLACESEL, FALSE, (LPARAM)lines);
     free(lines);
     free(wide);
+}
+
+static void on_message(const Message *message)
+{
+    if (message->kind == MESSAGE_TEXT)
+        append_history(message->text);
+    else if (message->kind == MESSAGE_NEW_PLOT)
+        plot_show(plot, message->x0, message->x1);
+    else
+        plot_samples(plot, message->x0, message->x1, message->samples, message->count);
 }
 
 static void submit(void)
@@ -99,7 +111,8 @@ static LRESULT CALLBACK window_procedure(HWND window, UINT message, WPARAM wpara
         input = new_edit(window, INPUT_ID, ES_AUTOHSCROLL);
         stop = CreateWindowExW(0, L"BUTTON", L"Stop", WS_CHILD | WS_VISIBLE, 0, 0, 0, 0, window,
                                (HMENU)STOP_ID, GetModuleHandleW(nullptr), nullptr);
-        if (!history || !input || !stop)
+        plot = plot_create(window);
+        if (!history || !input || !stop || !plot)
             return -1;
         HFONT font = CreateFontW(-18, 0, 0, 0, FW_NORMAL, FALSE, FALSE, FALSE, DEFAULT_CHARSET,
                                  OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS, CLEARTYPE_QUALITY,
@@ -113,7 +126,9 @@ static LRESULT CALLBACK window_procedure(HWND window, UINT message, WPARAM wpara
     }
     case WM_SIZE: {
         int width = LOWORD(lparam) - 2 * MARGIN, height = HIWORD(lparam);
-        MoveWindow(history, MARGIN, MARGIN, width, height - INPUT_HEIGHT - 3 * MARGIN, TRUE);
+        int upper = height - INPUT_HEIGHT - 3 * MARGIN, left = (width - MARGIN) * 2 / 5;
+        MoveWindow(history, MARGIN, MARGIN, left, upper, TRUE);
+        MoveWindow(plot, 2 * MARGIN + left, MARGIN, width - left - MARGIN, upper, TRUE);
         MoveWindow(input, MARGIN, height - INPUT_HEIGHT - MARGIN, width - STOP_WIDTH - MARGIN,
                    INPUT_HEIGHT, TRUE);
         MoveWindow(stop, MARGIN + width - STOP_WIDTH, height - INPUT_HEIGHT - MARGIN, STOP_WIDTH,
@@ -130,9 +145,9 @@ static LRESULT CALLBACK window_procedure(HWND window, UINT message, WPARAM wpara
         SetFocus(input);
         return 0;
     case WM_REPLY: {
-        [[owner]] char *text = (char *)lparam;
-        append_history(text);
-        free(text);
+        Message *received = (Message *)lparam;
+        on_message(received);
+        message_free(received);
         return 0;
     }
     case WM_DESTROY:
@@ -156,7 +171,7 @@ int WINAPI WinMain(HINSTANCE instance, HINSTANCE, LPSTR, int show)
         return 1;
     }
     HWND window = CreateWindowExW(0, L"sci-calc", L"sci-calc", WS_OVERLAPPEDWINDOW, CW_USEDEFAULT,
-                                  CW_USEDEFAULT, 760, 520, nullptr, nullptr, instance, nullptr);
+                                  CW_USEDEFAULT, 1100, 600, nullptr, nullptr, instance, nullptr);
     if (!window || !engine_start(on_reply, window)) {
         show_error(L"Cannot start sci-calc.");
         return 1;
