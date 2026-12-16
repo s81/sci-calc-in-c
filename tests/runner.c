@@ -1,9 +1,11 @@
 // Runs one .calc file and compares the output with the .out file beside it.
 #include "../src/eval/eval.h"
 
+#include <process.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <windows.h>
 
 
 typedef struct {
@@ -20,6 +22,37 @@ static void collect(void *context, const char *line)
         exit(1);
     }
     out->length += (size_t)n;
+}
+
+// A test still running after this long is stopped, which tests session_stop.
+enum { PATIENCE_MS = 2000 };
+
+typedef struct {
+    Session *session;
+    const char *source;
+    Output *out;
+} Job;
+
+static unsigned __stdcall run(void *argument)
+{
+    Job *job = argument;
+    session_run(job->session, job->source, collect, job->out);
+    return 0;
+}
+
+// Runs on a thread with the same stack as the app's, so depth limits are real.
+static bool run_on_thread(Job *job)
+{
+    HANDLE thread = (HANDLE)_beginthreadex(nullptr, EVAL_STACK_BYTES, run, job,
+                                           STACK_SIZE_PARAM_IS_A_RESERVATION, nullptr);
+    if (!thread)
+        return false;
+    if (WaitForSingleObject(thread, PATIENCE_MS) == WAIT_TIMEOUT) {
+        session_stop(job->session);
+        WaitForSingleObject(thread, INFINITE);
+    }
+    CloseHandle(thread);
+    return true;
 }
 
 static bool read_file(const char *path, char *buffer, size_t size)
@@ -56,8 +89,15 @@ int main(int argc, char **argv)
     [[owner]] Session *session = session_new();
     if (!session)
         return 1;
-    session_run(session, source, collect, &out);
-    session_free(session);
+    Job job = {session, source, &out};
+    bool started = run_on_thread(&job);
+    size_t leaked = session_free(session);
+    if (!started)
+        return 1;
+    if (leaked) {
+        printf("FAIL %s: %zu objects leaked\n", argv[1], leaked);
+        return 1;
+    }
 
     if (strcmp(out.text, expected) != 0) {
         printf("FAIL %s\n--- expected\n%s--- got\n%s", argv[1], expected, out.text);

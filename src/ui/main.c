@@ -4,9 +4,9 @@
 #include <wchar.h>
 #include <windows.h>
 
-enum { WM_REPLY = WM_APP, HISTORY_ID = 1, INPUT_ID, INPUT_HEIGHT = 28, MARGIN = 8 };
+enum { WM_REPLY = WM_APP, HISTORY_ID = 1, INPUT_ID, STOP_ID, STOP_WIDTH = 72, INPUT_HEIGHT = 28, MARGIN = 8 };
 
-static HWND history, input;
+static HWND history, input, stop;
 static WNDPROC edit_procedure;
 
 static void show_error(const wchar_t *message)
@@ -76,7 +76,11 @@ static LRESULT CALLBACK input_procedure(HWND window, UINT message, WPARAM wparam
         submit();
         return 0;
     }
-    if (message == WM_CHAR && wparam == '\r') // otherwise the edit control beeps
+    if (message == WM_KEYDOWN && wparam == VK_ESCAPE) {
+        engine_stop();
+        return 0;
+    }
+    if (message == WM_CHAR && (wparam == '\r' || wparam == VK_ESCAPE)) // otherwise it beeps
         return 0;
     return CallWindowProcW(edit_procedure, window, message, wparam, lparam);
 }
@@ -93,13 +97,16 @@ static LRESULT CALLBACK window_procedure(HWND window, UINT message, WPARAM wpara
     case WM_CREATE: {
         history = new_edit(window, HISTORY_ID, ES_MULTILINE | ES_READONLY | ES_AUTOVSCROLL | WS_VSCROLL);
         input = new_edit(window, INPUT_ID, ES_AUTOHSCROLL);
-        if (!history || !input)
+        stop = CreateWindowExW(0, L"BUTTON", L"Stop", WS_CHILD | WS_VISIBLE, 0, 0, 0, 0, window,
+                               (HMENU)STOP_ID, GetModuleHandleW(nullptr), nullptr);
+        if (!history || !input || !stop)
             return -1;
         HFONT font = CreateFontW(-18, 0, 0, 0, FW_NORMAL, FALSE, FALSE, FALSE, DEFAULT_CHARSET,
                                  OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS, CLEARTYPE_QUALITY,
                                  FIXED_PITCH, L"Consolas");
         SendMessageW(history, WM_SETFONT, (WPARAM)font, FALSE);
         SendMessageW(input, WM_SETFONT, (WPARAM)font, FALSE);
+        SendMessageW(stop, WM_SETFONT, (WPARAM)font, FALSE);
         SendMessageW(history, EM_SETLIMITTEXT, 0x7FFFFFFE, 0);
         edit_procedure = (WNDPROC)SetWindowLongPtrW(input, GWLP_WNDPROC, (LONG_PTR)input_procedure);
         return 0;
@@ -107,9 +114,18 @@ static LRESULT CALLBACK window_procedure(HWND window, UINT message, WPARAM wpara
     case WM_SIZE: {
         int width = LOWORD(lparam) - 2 * MARGIN, height = HIWORD(lparam);
         MoveWindow(history, MARGIN, MARGIN, width, height - INPUT_HEIGHT - 3 * MARGIN, TRUE);
-        MoveWindow(input, MARGIN, height - INPUT_HEIGHT - MARGIN, width, INPUT_HEIGHT, TRUE);
+        MoveWindow(input, MARGIN, height - INPUT_HEIGHT - MARGIN, width - STOP_WIDTH - MARGIN,
+                   INPUT_HEIGHT, TRUE);
+        MoveWindow(stop, MARGIN + width - STOP_WIDTH, height - INPUT_HEIGHT - MARGIN, STOP_WIDTH,
+                   INPUT_HEIGHT, TRUE);
         return 0;
     }
+    case WM_COMMAND:
+        if (LOWORD(wparam) == STOP_ID) {
+            engine_stop();
+            SetFocus(input);
+        }
+        return 0;
     case WM_SETFOCUS:
         SetFocus(input);
         return 0;

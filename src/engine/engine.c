@@ -7,8 +7,6 @@
 #include <string.h>
 #include <windows.h>
 
-enum { STACK_BYTES = 256 * 1024 * 1024 };
-
 typedef struct Request {
     struct Request *next;
     char source[];
@@ -102,7 +100,7 @@ bool engine_start(Reply reply, void *context)
     engine.wake = CreateSemaphoreW(nullptr, 0, 0x7FFFFFFF, nullptr);
     if (!engine.wake)
         return false;
-    engine.thread = (HANDLE)_beginthreadex(nullptr, STACK_BYTES, work, nullptr,
+    engine.thread = (HANDLE)_beginthreadex(nullptr, EVAL_STACK_BYTES, work, nullptr,
                                            STACK_SIZE_PARAM_IS_A_RESERVATION, nullptr);
     return engine.thread != nullptr;
 }
@@ -126,13 +124,18 @@ bool engine_eval(const char *source)
     return true;
 }
 
+void engine_stop(void) { session_stop(engine.session); }
+
 void engine_shutdown(void)
 {
+    engine_stop();
     EnterCriticalSection(&engine.lock);
     engine.quit = true;
     LeaveCriticalSection(&engine.lock);
     ReleaseSemaphore(engine.wake, 1, nullptr);
-    WaitForSingleObject(engine.thread, INFINITE);
+    // Repeated because a run that was just starting clears the stop flag.
+    while (WaitForSingleObject(engine.thread, 50) == WAIT_TIMEOUT)
+        engine_stop();
     CloseHandle(engine.thread);
     CloseHandle(engine.wake);
     bool quit;

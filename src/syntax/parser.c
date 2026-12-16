@@ -6,11 +6,13 @@
 
 enum { NESTING_LIMIT = 1000 };
 
-typedef enum { TOKEN_END, TOKEN_SEPARATOR, TOKEN_NUMBER, TOKEN_SYMBOL } TokenKind;
+typedef enum { TOKEN_END, TOKEN_SEPARATOR, TOKEN_NUMBER, TOKEN_NAME, TOKEN_SYMBOL } TokenKind;
 
 typedef struct {
     TokenKind kind;
-    char symbol;
+    char symbol[3];
+    const char *start; // TOKEN_NAME
+    int length;
     double number;
     int line, column;
 } Token;
@@ -52,6 +54,8 @@ static void step(Parser *p, size_t bytes)
 
 static bool is_digit(char c) { return c >= '0' && c <= '9'; }
 
+static bool is_letter(char c) { return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || c == '_'; }
+
 static void next(Parser *p)
 {
     for (;;) {
@@ -77,10 +81,19 @@ static void next(Parser *p)
         t->kind = TOKEN_NUMBER;
         t->number = strtod(p->at, &end);
         step(p, (size_t)(end - p->at));
-    } else if (strchr("+-*/^()", c)) {
+    } else if (is_letter(c)) {
+        t->kind = TOKEN_NAME;
+        t->start = p->at;
+        t->length = 0;
+        while (is_letter(p->at[t->length]) || is_digit(p->at[t->length]))
+            t->length++;
+        step(p, (size_t)t->length);
+    } else if (strchr("+-*/^(),<>=", c) || (c == '!' && p->at[1] == '=')) {
+        int length = strchr("<>=!", c) && p->at[1] == '=' ? 2 : 1;
         t->kind = TOKEN_SYMBOL;
-        t->symbol = c;
-        step(p, 1);
+        memcpy(t->symbol, p->at, (size_t)length);
+        t->symbol[length] = '\0';
+        step(p, (size_t)length);
     } else {
         int length = 1;
         while ((p->at[length] & 0xC0) == 0x80)
@@ -92,70 +105,81 @@ static void next(Parser *p)
     }
 }
 
-static bool at_symbol(const Parser *p, char symbol)
+static bool at_symbol(const Parser *p, const char *symbol)
 {
-    return p->token.kind == TOKEN_SYMBOL && p->token.symbol == symbol;
+    return p->token.kind == TOKEN_SYMBOL && strcmp(p->token.symbol, symbol) == 0;
 }
 
-static Node *new_node(Parser *p, NodeKind kind, Node *left, Node *right)
+static bool is_word(const Token *t, const char *word)
 {
-    int depth = 1;
-    if (left && left->depth >= depth)
-        depth = left->depth + 1;
-    if (right && right->depth >= depth)
-        depth = right->depth + 1;
-    if (depth > NESTING_LIMIT)
-        return fail(p, "expression is nested too deeply");
+    return t->kind == TOKEN_NAME && (size_t)t->length == strlen(word) &&
+           memcmp(t->start, word, (size_t)t->length) == 0;
+}
+
+static bool is_reserved(const Token *t)
+{
+    static const char *const words[] = {"if", "then", "else", "let", "in", "true", "false"};
+    for (size_t i = 0; i < sizeof words / sizeof *words; i++)
+        if (is_word(t, words[i]))
+            return true;
+    return false;
+}
+
+// Position is that of the token that starts the node.
+static Node *new_node(Parser *p, NodeKind kind, int line, int column)
+{
     Node *node = calloc(1, sizeof *node);
     if (!node)
         return fail(p, "out of memory");
     node->kind = kind;
-    node->left = left;
-    node->right = right;
-    node->depth = depth;
+    node->line = line;
+    node->column = column;
+    node->depth = 1;
     node->allocated = p->program->nodes;
     p->program->nodes = node;
     return node;
 }
 
+// False if child is missing or the tree would be too deep to evaluate.
+static bool adopt(Parser *p, Node *parent, const Node *child)
+{
+    if (!child)
+        return false;
+    if (child->depth >= parent->depth)
+        parent->depth = child->depth + 1;
+    if (parent->depth > NESTING_LIMIT) {
+        fail(p, "expression is nested too deeply");
+        return false;
+    }
+    return true;
+}
+
+static char *copy_name(Parser *p)
+{
+    char *name = strndup(p->token.start, (size_t)p->token.length);
+    if (!name)
+        fail(p, "out of memory");
+    return name;
+}
+
+static bool add_item(Parser *p, Node *node, Node *item)
+{
+    if (!adopt(p, node, item))
+        return false;
+    Node **grown = realloc(node->items, (node->item_count + 1) * sizeof *grown);
+    if (!grown) {
+        fail(p, "out of memory");
+        return false;
+    }
+    grown[node->item_count++] = item;
+    node->items = grown;
+    return true;
+}
+
 static Node *expression(Parser *p);
 static Node *unary(Parser *p);
 
-static Node *primary(Parser *p)
-{
-    if (p->token.kind == TOKEN_NUMBER) {
-        Node *node = new_node(p, NODE_NUMBER, nullptr, nullptr);
-        if (!node)
-            return nullptr;
-        node->number = p->token.number;
-        next(p);
-        return node;
-    }
-    if (!at_symbol(p, '('))
-        return fail(p, "expected a number or \"(\"");
-    p->parentheses++;
-    next(p);
-    Node *inner = expression(p);
-    if (!inner)
-        return nullptr;
-    if (!at_symbol(p, ')'))
-        return fail(p, "expected \")\"");
-    p->parentheses--;
-    next(p);
-    return inner;
-}
-
-static Node *binary(Parser *p, char op, Node *left, Node *right)
-{
-    if (!right)
-        return nullptr;
-    Node *node = new_node(p, NODE_BINARY, left, right);
-    if (node)
-        node->op = op;
-    return node;
-}
-
-// An operator at the end of a line continues the statement.
+// An operator or keyword at the end of a line continues the statement.
 static void next_operand(Parser *p)
 {
     next(p);
@@ -163,27 +187,118 @@ static void next_operand(Parser *p)
         next(p);
 }
 
+static bool expect_word(Parser *p, const char *word)
+{
+    if (!is_word(&p->token, word)) {
+        char message[32];
+        snprintf(message, sizeof message, "expected \"%s\"", word);
+        fail(p, message);
+        return false;
+    }
+    next_operand(p);
+    return true;
+}
+
+static Node *primary(Parser *p)
+{
+    int line = p->token.line, column = p->token.column;
+    bool boolean = is_word(&p->token, "true") || is_word(&p->token, "false");
+    if (p->token.kind == TOKEN_NUMBER || boolean) {
+        Node *node = new_node(p, boolean ? NODE_BOOL : NODE_NUMBER, line, column);
+        if (!node)
+            return nullptr;
+        node->number = boolean ? is_word(&p->token, "true") : p->token.number;
+        next(p);
+        return node;
+    }
+    if (p->token.kind == TOKEN_NAME && !is_reserved(&p->token)) {
+        Node *node = new_node(p, NODE_NAME, line, column);
+        if (!node || !(node->name = copy_name(p)))
+            return nullptr;
+        next(p);
+        return node;
+    }
+    if (!at_symbol(p, "("))
+        return fail(p, "expected a number, a name or \"(\"");
+    p->parentheses++;
+    next(p);
+    Node *inner = expression(p);
+    if (!inner)
+        return nullptr;
+    if (!at_symbol(p, ")"))
+        return fail(p, "expected \")\"");
+    p->parentheses--;
+    next(p);
+    return inner;
+}
+
+static Node *call(Parser *p, Node *callee)
+{
+    Node *node = new_node(p, NODE_CALL, callee->line, callee->column);
+    if (!node || !adopt(p, node, callee))
+        return nullptr;
+    node->left = callee;
+    p->parentheses++;
+    next(p);
+    while (!at_symbol(p, ")")) {
+        if (!add_item(p, node, expression(p)))
+            return nullptr;
+        if (at_symbol(p, ","))
+            next(p);
+        else if (!at_symbol(p, ")"))
+            return fail(p, "expected \",\" or \")\"");
+    }
+    p->parentheses--;
+    next(p);
+    return node;
+}
+
+static Node *binary(Parser *p, Operator op, Node *left, Node *right)
+{
+    if (!right)
+        return nullptr;
+    Node *node = new_node(p, NODE_BINARY, left->line, left->column);
+    if (!node || !adopt(p, node, left) || !adopt(p, node, right))
+        return nullptr;
+    node->op = op;
+    node->left = left;
+    node->right = right;
+    return node;
+}
+
 static Node *power(Parser *p)
 {
     Node *base = primary(p);
-    if (!base || !at_symbol(p, '^'))
+    while (base && at_symbol(p, "("))
+        base = call(p, base);
+    if (!base || !at_symbol(p, "^"))
         return base;
     next_operand(p);
-    return binary(p, '^', base, unary(p)); // right associative
+    return binary(p, OP_POWER, base, unary(p)); // right associative
+}
+
+static bool enter(Parser *p)
+{
+    if (++p->nesting <= NESTING_LIMIT)
+        return true;
+    fail(p, "expression is nested too deeply");
+    return false;
+}
+
+static Node *negation(Parser *p)
+{
+    Node *node = new_node(p, NODE_NEGATE, p->token.line, p->token.column);
+    if (!node)
+        return nullptr;
+    next_operand(p);
+    return adopt(p, node, node->left = unary(p)) ? node : nullptr;
 }
 
 static Node *unary(Parser *p)
 {
-    if (++p->nesting > NESTING_LIMIT)
-        return fail(p, "expression is nested too deeply");
-    Node *node;
-    if (at_symbol(p, '-')) {
-        next_operand(p);
-        Node *operand = unary(p);
-        node = operand ? new_node(p, NODE_NEGATE, operand, nullptr) : nullptr;
-    } else {
-        node = power(p);
-    }
+    if (!enter(p))
+        return nullptr;
+    Node *node = at_symbol(p, "-") ? negation(p) : power(p);
     p->nesting--;
     return node;
 }
@@ -191,23 +306,115 @@ static Node *unary(Parser *p)
 static Node *term(Parser *p)
 {
     Node *left = unary(p);
-    while (left && (at_symbol(p, '*') || at_symbol(p, '/'))) {
-        char op = p->token.symbol;
+    while (left && (at_symbol(p, "*") || at_symbol(p, "/"))) {
+        Operator op = at_symbol(p, "*") ? OP_MULTIPLY : OP_DIVIDE;
         next_operand(p);
         left = binary(p, op, left, unary(p));
     }
     return left;
 }
 
-static Node *expression(Parser *p)
+static Node *sum(Parser *p)
 {
     Node *left = term(p);
-    while (left && (at_symbol(p, '+') || at_symbol(p, '-'))) {
-        char op = p->token.symbol;
+    while (left && (at_symbol(p, "+") || at_symbol(p, "-"))) {
+        Operator op = at_symbol(p, "+") ? OP_ADD : OP_SUBTRACT;
         next_operand(p);
         left = binary(p, op, left, term(p));
     }
     return left;
+}
+
+static Node *comparison(Parser *p)
+{
+    static const struct {
+        const char *symbol;
+        Operator op;
+    } comparisons[] = {{"<", OP_LESS},           {"<=", OP_LESS_EQUAL}, {">", OP_GREATER},
+                       {">=", OP_GREATER_EQUAL}, {"==", OP_EQUAL},      {"!=", OP_NOT_EQUAL}};
+    Node *left = sum(p);
+    for (size_t i = 0; left && i < sizeof comparisons / sizeof *comparisons; i++) {
+        if (!at_symbol(p, comparisons[i].symbol))
+            continue;
+        next_operand(p);
+        return binary(p, comparisons[i].op, left, sum(p));
+    }
+    return left;
+}
+
+static Node *conditional(Parser *p)
+{
+    Node *node = new_node(p, NODE_IF, p->token.line, p->token.column);
+    if (!node)
+        return nullptr;
+    next_operand(p);
+    if (!adopt(p, node, node->left = expression(p)) || !expect_word(p, "then"))
+        return nullptr;
+    if (!adopt(p, node, node->right = expression(p)) || !expect_word(p, "else"))
+        return nullptr;
+    return adopt(p, node, node->other = expression(p)) ? node : nullptr;
+}
+
+static Node *binding(Parser *p)
+{
+    Node *node = new_node(p, NODE_LET, p->token.line, p->token.column);
+    if (!node)
+        return nullptr;
+    next_operand(p);
+    if (p->token.kind != TOKEN_NAME || is_reserved(&p->token))
+        return fail(p, "expected a name");
+    if (!(node->name = copy_name(p)))
+        return nullptr;
+    next(p);
+    if (!at_symbol(p, "="))
+        return fail(p, "expected \"=\"");
+    next_operand(p);
+    if (!adopt(p, node, node->left = expression(p)) || !expect_word(p, "in"))
+        return nullptr;
+    return adopt(p, node, node->right = expression(p)) ? node : nullptr;
+}
+
+static Node *expression(Parser *p)
+{
+    bool is_if = is_word(&p->token, "if");
+    if (!is_if && !is_word(&p->token, "let"))
+        return comparison(p);
+    if (!enter(p))
+        return nullptr;
+    Node *node = is_if ? conditional(p) : binding(p);
+    p->nesting--;
+    return node;
+}
+
+// "name = value" and "name(a, b) = body" are recognised by what precedes "=".
+static Node *statement(Parser *p)
+{
+    Node *target = expression(p);
+    if (!target || !at_symbol(p, "="))
+        return target;
+
+    bool valid = target->kind == NODE_NAME;
+    if (target->kind == NODE_CALL && target->left->kind == NODE_NAME) {
+        valid = true;
+        for (size_t i = 0; i < target->item_count; i++)
+            valid = valid && target->items[i]->kind == NODE_NAME;
+    }
+    if (!valid)
+        return fail(p, "only a name or name(parameters) can be defined");
+
+    Node *node = new_node(p, target->kind == NODE_NAME ? NODE_ASSIGN : NODE_DEFINE,
+                          target->line, target->column);
+    if (!node)
+        return nullptr;
+    Node *name = target->kind == NODE_NAME ? target : target->left;
+    node->name = name->name;
+    name->name = nullptr;
+    node->items = target->items;
+    node->item_count = target->item_count;
+    target->items = nullptr;
+    target->item_count = 0;
+    next_operand(p);
+    return adopt(p, node, node->left = expression(p)) ? node : nullptr;
 }
 
 static bool add_statement(Parser *p, Node *node)
@@ -233,7 +440,7 @@ bool parse(const char *source, Program *program, Error *error)
             next(&p);
             continue;
         }
-        Node *node = expression(&p);
+        Node *node = statement(&p);
         if (!node || !add_statement(&p, node))
             break;
         if (p.token.kind != TOKEN_END && p.token.kind != TOKEN_SEPARATOR)
@@ -249,6 +456,8 @@ void program_free(Program *program)
     Node *node = program->nodes;
     while (node) {
         Node *following = node->allocated;
+        free(node->name);
+        free(node->items);
         free(node);
         node = following;
     }

@@ -14,7 +14,8 @@ Proves it: `.calc` tests for arithmetic and one positioned syntax error; real ru
 Touches: build.bat, syntax, eval, engine, ui, tests/runner.c
 Risk: thread-to-window message handoff.
 
-## Slice 2: Functions — todo
+## Slice 2: Functions — done
+Proof: 13 tests pass with zero leaked objects; in the app an endless tail call is stopped by Esc and by the Stop command (a physical click on Stop is not automated).
 Goal: define variables and functions with `if`, `let`, recursion; stop a long run.
 Proves it: tests for recursion, tail calls, "too deep", nesting limit, leak count zero;
 Stop button halts an endless tail call.

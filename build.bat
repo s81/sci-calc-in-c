@@ -3,7 +3,7 @@ setlocal
 cd /d "%~dp0"
 if not defined TCC set TCC=C:\tcc-win\tcc.exe
 set FLAGS=-Wall -Werror
-set CORE=src\syntax\parser.c src\eval\eval.c
+set CORE=src\syntax\parser.c src\eval\eval.c src\eval\value.c
 
 findstr /s /i /c:"windows.h" src\syntax\*.c src\syntax\*.h src\eval\*.c src\eval\*.h && (
     echo core code must not include windows.h

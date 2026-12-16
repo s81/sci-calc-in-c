@@ -1,6 +1,6 @@
 # Flow
 stage: build-slice
-slice: 2
+slice: 3
 start-commit: none
 updated: 2026-12-16
 
@@ -15,6 +15,10 @@ updated: 2026-12-16
 
 - 2026-12-16 slice 1 done
 
+- 2026-12-16 slice 2 done
+
 ## Later
+- language has no and/or/not
+- UI shows nothing while a run is in progress (the echo arrives with the result)
 - tcc-win 1.1.0: fopen/fclose cannot be ownership-checked ([[owner]] on a redeclared fclose is ignored); FILE* is left unannotated
 - (things seen but out of scope)

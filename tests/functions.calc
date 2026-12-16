@@ -1,0 +1,21 @@
+x = 6
+x * 7
+f(a, b) = a * 10 + b
+f(1, 2)
+g = f
+g(3, 4)
+fact(n) = if n <= 1 then 1 else n * fact(n - 1)
+fact(10)
+area(r) = let sq = r ^ 2 in 3 * sq
+area(2)
+let x = 1 in let x = x + 1 in x
+x
+even(n) = if n == 0 then true else odd(n - 1)
+odd(n) = if n == 0 then false else even(n - 1)
+even(10)
+count(n, total) = if n == 0 then total else count(n - 1, total + 1)
+count(1000000, 0)
+f
+true != false
+1 >= 2
+x = x + 1; x
