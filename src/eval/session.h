@@ -1,0 +1,50 @@
+#pragma once
+// Shared by the files of the evaluator; not part of its interface.
+#include "value.h"
+
+#include <stdatomic.h>
+
+typedef struct {
+    char *name;
+    Value value;
+} Global;
+
+typedef struct {
+    char *path; // full path of an imported file
+    bool loading;
+} Import;
+
+struct Session {
+    Global *globals;
+    size_t count;
+    Heap heap;
+    int depth;
+    atomic_bool stop;
+    Error error; // line 0: the error has no position
+    Plot plot;   // serial 0: nothing plotted
+    Value plotted;
+    char *library_folder;
+    Import *imports; // the files of the current session_run
+    size_t import_count;
+    int import_depth;
+};
+
+// Records the error at node (null: no position) and returns false.
+bool fail(Session *session, const Node *node, const char *format, ...);
+// Takes over value, also when it fails.
+bool define_global(Session *session, const Node *node, const char *name, Value value);
+bool evaluate(Session *session, const Node *node, Env *env, Value *result);
+// Calls any function value; the arguments stay the caller's.
+bool apply(Session *session, const Node *at, Value function, size_t count, const Value *arguments,
+           Value *result);
+
+bool run_statement(Session *session, Code *code, const Node *node, Emit emit, void *context);
+bool run_import(Session *session, const Node *node);
+
+bool register_core(Session *session);
+bool call_core(Session *session, const Node *at, int core, size_t count, const Value *arguments,
+               Value *result);
+const char *core_name(int core);
+
+// The text of a value, or null if out of memory. The caller frees it.
+[[owner]] char *format_value(Value value);

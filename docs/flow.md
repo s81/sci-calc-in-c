@@ -1,6 +1,6 @@
 # Flow
 stage: build-slice
-slice: 4
+slice: 5
 start-commit: none
 updated: 2026-12-16
 
@@ -19,9 +19,12 @@ updated: 2026-12-16
 
 - 2026-12-16 slice 3 done
 
+- 2026-12-16 slice 4 done
+
 ## Later
 - plot zoom and pan act on x only; y follows the samples
 - language has no and/or/not
 - UI shows nothing while a run is in progress (the echo arrives with the result)
-- tcc-win 1.1.0: fopen/fclose cannot be ownership-checked ([[owner]] on a redeclared fclose is ignored); FILE* is left unannotated
+- tcc-win 1.1.0 ignores [[owner]] on a redeclared function (fclose); worked around by trusted wrappers in src/eval/files.c
+- imports of paths with non-ASCII characters may fail (fopen uses the ANSI code page)
 - (things seen but out of scope)

@@ -30,7 +30,8 @@ Proves it: vtable `static_assert`s build; test of sample values; screenshot of
 Touches: math (pi, sin, cos), engine, ui plot panel, COM declarations, `.def` files
 Risk: hand-written COM declarations (highest in the project).
 
-## Slice 4: Lists and libraries — todo
+## Slice 4: Lists and libraries — done
+Proof: tests cover lambdas, closures, lists, import (nested, circular, missing, errors), memory cap and nesting limits, with zero leaks.
 Goal: lambdas, closures, strings, lists, `map`/`filter`/`fold`/`range`, `import`.
 Proves it: tests including importing a user file, circular and missing import,
 memory cap and nested-data limit.

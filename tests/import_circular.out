@@ -1,0 +1,1 @@
+error 1:1 in loop_b.calc: circular import of "loop_a.calc"

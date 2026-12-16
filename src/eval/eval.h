@@ -28,6 +28,8 @@ size_t session_free([[owner]] Session *session);
 bool session_run(Session *session, const char *source, Emit emit, void *context);
 // Stops the running evaluation. May be called from any thread.
 void session_stop(Session *session);
+// Where import looks after the importing file's folder; false if out of memory.
+bool session_set_library_folder(Session *session, const char *folder);
 
 // False if out of memory.
 bool session_add_function(Session *session, const MathFunction *function);

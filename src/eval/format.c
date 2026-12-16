@@ -1,0 +1,98 @@
+// Values as text.
+#include "session.h"
+
+#include <math.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+// A longer result is cut and ends in "...".
+enum { TEXT_LIMIT = 4000 };
+
+typedef struct {
+    char *text;
+    size_t length;
+    bool full;
+} Writer;
+
+static void write(Writer *out, const char *words)
+{
+    size_t length = strlen(words);
+    if (out->full)
+        return;
+    if (length > TEXT_LIMIT - out->length) {
+        out->full = true;
+        words = "...";
+        length = 3;
+    }
+    memcpy(out->text + out->length, words, length);
+    out->length += length;
+    out->text[out->length] = '\0';
+}
+
+static void write_number(Writer *out, double number)
+{
+    char words[40];
+    if (isnan(number)) // msvcrt spells infinity "1.#INF"
+        snprintf(words, sizeof words, "nan");
+    else if (isinf(number))
+        snprintf(words, sizeof words, number > 0 ? "inf" : "-inf");
+    else
+        snprintf(words, sizeof words, "%.15g", number);
+    write(out, words);
+}
+
+static void write_function(Writer *out, const Node *definition)
+{
+    write(out, "<function");
+    if (definition->name) {
+        write(out, " ");
+        write(out, definition->name);
+    }
+    write(out, "(");
+    for (size_t i = 0; i < definition->item_count; i++) {
+        write(out, i ? ", " : "");
+        write(out, definition->items[i]->name);
+    }
+    write(out, ")>");
+}
+
+static void write_value(Writer *out, Value value)
+{
+    switch (value.kind) {
+    case VALUE_NUMBER: write_number(out, value.number); break;
+    case VALUE_BOOL: write(out, value.boolean ? "true" : "false"); break;
+    case VALUE_PLOT: write(out, "<plot>"); break;
+    case VALUE_BUILTIN:
+    case VALUE_CORE:
+        write(out, "<function ");
+        write(out, value.kind == VALUE_CORE ? core_name(value.core) : value.builtin->name);
+        write(out, ">");
+        break;
+    case VALUE_STRING:
+        write(out, "\"");
+        write(out, value.string->text);
+        write(out, "\"");
+        break;
+    case VALUE_LIST:
+        write(out, "[");
+        for (size_t i = 0; i < value.list->count && !out->full; i++) {
+            write(out, i ? ", " : "");
+            write_value(out, value.list->items[i]);
+        }
+        write(out, "]");
+        break;
+    case VALUE_FUNCTION: write_function(out, value.function->definition); break;
+    }
+}
+
+char *format_value(Value value)
+{
+    char *text = malloc(TEXT_LIMIT + 4);
+    if (!text)
+        return nullptr;
+    text[0] = '\0';
+    Writer out = {.text = text};
+    write_value(&out, value);
+    return text;
+}

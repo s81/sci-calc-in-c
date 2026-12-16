@@ -1,0 +1,4 @@
+pi3 = 3
+circle(r) = pi3 * r ^ 2
+area_of_unit = circle(1)
+99

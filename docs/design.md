@@ -48,7 +48,7 @@ recursive; globals are looked up by name when a function runs.
   string, list, matrix and closure are reference-counted and immutable.
 - Session: global name table and the set of imported files.
 - Files: `.calc` text (UTF-8). `import` searches the importing file's folder, then
-  `lib/` next to the exe. History is not saved.
+  `lib/` next to the exe. Each file loads once per run, so importing again picks up edits. History is not saved.
 
 ## Number rules
 | Operands | Result |
@@ -78,7 +78,7 @@ Ordering (`<`) on complex numbers is an error.
 | Endless tail recursion, huge loop | Stop button sets an atomic flag; eval and built-in loops check it |
 | Too much memory | Allocation cap (1 GB), "out of memory" error |
 | No convergence in solve/integrate | Iteration limit, error that says so |
-| Import missing or circular | Error naming the file; each file loads once |
+| Import missing or circular | Error naming the file; each file loads once per run |
 | Direct2D device lost | Recreate the render target and redraw |
 | File cannot be read or saved | Message box with the reason; editor text is kept |
 

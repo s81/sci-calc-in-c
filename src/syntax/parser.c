@@ -6,12 +6,12 @@
 
 enum { NESTING_LIMIT = 1000 };
 
-typedef enum { TOKEN_END, TOKEN_SEPARATOR, TOKEN_NUMBER, TOKEN_NAME, TOKEN_SYMBOL } TokenKind;
+typedef enum { TOKEN_END, TOKEN_SEPARATOR, TOKEN_NUMBER, TOKEN_NAME, TOKEN_STRING, TOKEN_SYMBOL } TokenKind;
 
 typedef struct {
     TokenKind kind;
     char symbol[3];
-    const char *start; // TOKEN_NAME
+    const char *start; // TOKEN_NAME, and TOKEN_STRING without quotes
     int length;
     double number;
     int line, column;
@@ -34,6 +34,8 @@ static Node *fail(Parser *p, const char *message)
         p->failed = true;
         p->error->line = p->token.line;
         p->error->column = p->token.column;
+        snprintf(p->error->file, sizeof p->error->file, "%s",
+                 p->program->file ? p->program->file : "");
         snprintf(p->error->message, sizeof p->error->message, "%s", message);
     }
     return nullptr;
@@ -81,6 +83,17 @@ static void next(Parser *p)
         t->kind = TOKEN_NUMBER;
         t->number = strtod(p->at, &end);
         step(p, (size_t)(end - p->at));
+    } else if (c == '"') {
+        size_t length = strcspn(p->at + 1, "\"\n");
+        if (p->at[1 + length] != '"') {
+            fail(p, "unterminated string");
+            t->kind = TOKEN_END;
+            return;
+        }
+        t->kind = TOKEN_STRING;
+        t->start = p->at + 1;
+        t->length = (int)length;
+        step(p, length + 2);
     } else if (is_letter(c)) {
         t->kind = TOKEN_NAME;
         t->start = p->at;
@@ -88,8 +101,9 @@ static void next(Parser *p)
         while (is_letter(p->at[t->length]) || is_digit(p->at[t->length]))
             t->length++;
         step(p, (size_t)t->length);
-    } else if (strchr("+-*/^(),<>=", c) || (c == '!' && p->at[1] == '=')) {
-        int length = strchr("<>=!", c) && p->at[1] == '=' ? 2 : 1;
+    } else if (strchr("+-*/^(),<>=[]", c) || (c == '!' && p->at[1] == '=')) {
+        bool arrow = c == '-' && p->at[1] == '>';
+        int length = arrow || (strchr("<>=!", c) && p->at[1] == '=') ? 2 : 1;
         t->kind = TOKEN_SYMBOL;
         memcpy(t->symbol, p->at, (size_t)length);
         t->symbol[length] = '\0';
@@ -118,7 +132,7 @@ static bool is_word(const Token *t, const char *word)
 
 static bool is_reserved(const Token *t)
 {
-    static const char *const words[] = {"if", "then", "else", "let", "in", "true", "false"};
+    static const char *const words[] = {"if", "then", "else", "let", "in", "true", "false", "import"};
     for (size_t i = 0; i < sizeof words / sizeof *words; i++)
         if (is_word(t, words[i]))
             return true;
@@ -135,6 +149,8 @@ static Node *new_node(Parser *p, NodeKind kind, int line, int column)
     node->line = line;
     node->column = column;
     node->depth = 1;
+    node->file = p->program->file;
+    node->folder = p->program->folder;
     node->allocated = p->program->nodes;
     p->program->nodes = node;
     return node;
@@ -199,6 +215,26 @@ static bool expect_word(Parser *p, const char *word)
     return true;
 }
 
+// Reads "open item, item close" into node, the current token being open.
+static Node *sequence(Parser *p, Node *node, const char *close, const char *expected)
+{
+    if (!node)
+        return nullptr;
+    p->parentheses++;
+    next(p);
+    while (!at_symbol(p, close)) {
+        if (!add_item(p, node, expression(p)))
+            return nullptr;
+        if (at_symbol(p, ","))
+            next(p);
+        else if (!at_symbol(p, close))
+            return fail(p, expected);
+    }
+    p->parentheses--;
+    next(p);
+    return node;
+}
+
 static Node *primary(Parser *p)
 {
     int line = p->token.line, column = p->token.column;
@@ -211,6 +247,15 @@ static Node *primary(Parser *p)
         next(p);
         return node;
     }
+    if (p->token.kind == TOKEN_STRING) {
+        Node *node = new_node(p, NODE_STRING, line, column);
+        if (!node || !(node->name = copy_name(p)))
+            return nullptr;
+        next(p);
+        return node;
+    }
+    if (at_symbol(p, "["))
+        return sequence(p, new_node(p, NODE_LIST, line, column), "]", "expected \",\" or \"]\"");
     if (p->token.kind == TOKEN_NAME && !is_reserved(&p->token)) {
         Node *node = new_node(p, NODE_NAME, line, column);
         if (!node || !(node->name = copy_name(p)))
@@ -238,19 +283,7 @@ static Node *call(Parser *p, Node *callee)
     if (!node || !adopt(p, node, callee))
         return nullptr;
     node->left = callee;
-    p->parentheses++;
-    next(p);
-    while (!at_symbol(p, ")")) {
-        if (!add_item(p, node, expression(p)))
-            return nullptr;
-        if (at_symbol(p, ","))
-            next(p);
-        else if (!at_symbol(p, ")"))
-            return fail(p, "expected \",\" or \")\"");
-    }
-    p->parentheses--;
-    next(p);
-    return node;
+    return sequence(p, node, ")", "expected \",\" or \")\"");
 }
 
 static Node *binary(Parser *p, Operator op, Node *left, Node *right)
@@ -374,8 +407,77 @@ static Node *binding(Parser *p)
     return adopt(p, node, node->right = expression(p)) ? node : nullptr;
 }
 
+// Looks ahead, on a copy of the parser, for "name ->" or "(names) ->".
+static bool starts_lambda(const Parser *p)
+{
+    Error ignored;
+    Parser ahead = *p;
+    ahead.error = &ignored;
+    if (ahead.token.kind == TOKEN_NAME) {
+        next(&ahead);
+        return at_symbol(&ahead, "->");
+    }
+    if (!at_symbol(&ahead, "("))
+        return false;
+    ahead.parentheses++;
+    next(&ahead);
+    while (ahead.token.kind == TOKEN_NAME) {
+        next(&ahead);
+        if (at_symbol(&ahead, ","))
+            next(&ahead);
+    }
+    if (!at_symbol(&ahead, ")"))
+        return false;
+    ahead.parentheses--;
+    next(&ahead);
+    return at_symbol(&ahead, "->");
+}
+
+static bool add_parameter(Parser *p, Node *lambda)
+{
+    if (p->token.kind != TOKEN_NAME || is_reserved(&p->token)) {
+        fail(p, "expected a name");
+        return false;
+    }
+    Node *name = new_node(p, NODE_NAME, p->token.line, p->token.column);
+    if (!name || !(name->name = copy_name(p)) || !add_item(p, lambda, name))
+        return false;
+    next(p);
+    return true;
+}
+
+static Node *lambda(Parser *p)
+{
+    Node *node = new_node(p, NODE_LAMBDA, p->token.line, p->token.column);
+    if (!node)
+        return nullptr;
+    if (at_symbol(p, "(")) {
+        p->parentheses++;
+        next(p);
+        while (!at_symbol(p, ")")) {
+            if (!add_parameter(p, node))
+                return nullptr;
+            if (at_symbol(p, ","))
+                next(p);
+        }
+        p->parentheses--;
+        next(p);
+    } else if (!add_parameter(p, node)) {
+        return nullptr;
+    }
+    next_operand(p); // "->"
+    return adopt(p, node, node->left = expression(p)) ? node : nullptr;
+}
+
 static Node *expression(Parser *p)
 {
+    if (starts_lambda(p)) {
+        if (!enter(p))
+            return nullptr;
+        Node *node = lambda(p);
+        p->nesting--;
+        return node;
+    }
     bool is_if = is_word(&p->token, "if");
     if (!is_if && !is_word(&p->token, "let"))
         return comparison(p);
@@ -389,6 +491,18 @@ static Node *expression(Parser *p)
 // "name = value" and "name(a, b) = body" are recognised by what precedes "=".
 static Node *statement(Parser *p)
 {
+    if (is_word(&p->token, "import")) {
+        Node *node = new_node(p, NODE_IMPORT, p->token.line, p->token.column);
+        if (!node)
+            return nullptr;
+        next(p);
+        if (p->token.kind != TOKEN_STRING)
+            return fail(p, "expected a file name in quotes");
+        if (!(node->name = copy_name(p)))
+            return nullptr;
+        next(p);
+        return node;
+    }
     Node *target = expression(p);
     if (!target || !at_symbol(p, "="))
         return target;
@@ -430,9 +544,18 @@ static bool add_statement(Parser *p, Node *node)
     return true;
 }
 
-bool parse(const char *source, Program *program, Error *error)
+bool parse(const char *source, const char *file, const char *folder, Program *program,
+           Error *error)
 {
     *program = (Program){};
+    error->file[0] = '\0';
+    program->file = file ? strdup(file) : nullptr;
+    program->folder = folder ? strdup(folder) : nullptr;
+    if ((file && !program->file) || (folder && !program->folder)) {
+        program_free(program);
+        *error = (Error){.message = "out of memory"};
+        return false;
+    }
     Parser p = {.at = source, .line = 1, .column = 1, .program = program, .error = error};
     next(&p);
     while (!p.failed && p.token.kind != TOKEN_END) {
@@ -462,5 +585,7 @@ void program_free(Program *program)
         node = following;
     }
     free(program->statements);
+    free(program->file);
+    free(program->folder);
     *program = (Program){};
 }

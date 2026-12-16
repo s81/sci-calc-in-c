@@ -1,0 +1,3 @@
+import "shapes.calc"
+import "shapes.calc"
+twice = circle(1) * 2

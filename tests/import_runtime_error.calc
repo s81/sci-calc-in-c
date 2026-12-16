@@ -1,0 +1,2 @@
+import "modules/bad.calc"
+bad(1)

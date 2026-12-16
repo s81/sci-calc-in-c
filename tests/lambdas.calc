@@ -1,0 +1,16 @@
+sq = x -> x * x
+sq(4)
+add = (a, b) -> a + b
+add(1, 2)
+(x -> x + 1)(1)
+five = () -> 5
+five()
+adder(n) = x -> x + n
+add3 = adder(3)
+add3(10)
+compose(f, g) = x -> f(g(x))
+compose(sq, add3)(1)
+keep(n, f) = if n == 0 then f else keep(n - 1, if n == 2 then () -> n else f)
+keep(3, five)()
+let k = 10 in (x -> x + k)(1)
+sq

@@ -3,6 +3,7 @@
 
 typedef struct {
     int line, column;
+    char file[64]; // empty for text typed by the user
     char message[160];
 } Error;
 
@@ -17,6 +18,10 @@ typedef enum {
     NODE_CALL,   // left(items...)
     NODE_ASSIGN, // name = left
     NODE_DEFINE, // name(items...) = left; items are NODE_NAME
+    NODE_LAMBDA, // (items...) -> left
+    NODE_LIST,   // [items...]
+    NODE_STRING, // the text is in name
+    NODE_IMPORT, // import "name"
 } NodeKind;
 
 typedef enum {
@@ -34,6 +39,8 @@ typedef struct Node {
     size_t item_count;
     int line, column;
     int depth;
+    const char *file, *folder; // of the program; null for text typed by the user
+    void *code;                // set by the evaluator: what owns this node
     struct Node *allocated; // next node of the same program, for freeing
 } Node;
 
@@ -41,8 +48,10 @@ typedef struct {
     Node **statements;
     size_t count;
     Node *nodes;
+    char *file, *folder;
 } Program;
 
 // On failure fills *error and leaves *program empty.
-bool parse(const char *source, Program *program, Error *error);
+bool parse(const char *source, const char *file, const char *folder, Program *program,
+           Error *error);
 void program_free(Program *program);

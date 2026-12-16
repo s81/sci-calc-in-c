@@ -1,0 +1,5 @@
+import "modules/shapes.calc"
+circle(1)
+area_of_unit
+import "modules/shapes.calc"
+circle(2)

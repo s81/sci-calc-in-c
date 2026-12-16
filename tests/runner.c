@@ -1,5 +1,6 @@
 // Runs one .calc file and compares the output with the .out file beside it.
 #include "../src/eval/eval.h"
+#include "../src/eval/files.h"
 #include "../src/math/builtins.h"
 
 #include <process.h>
@@ -59,7 +60,7 @@ static bool run_on_thread(Job *job, DWORD patience, bool *timed_out)
 
 static bool read_file(const char *path, char *buffer, size_t size)
 {
-    FILE *file = fopen(path, "r");
+    [[owner]] FILE *file = file_open(path, "r");
     if (!file) {
         fprintf(stderr, "runner: cannot read %s\n", path);
         return false;
@@ -67,7 +68,7 @@ static bool read_file(const char *path, char *buffer, size_t size)
     size_t n = fread(buffer, 1, size - 1, file);
     buffer[n] = '\0';
     bool complete = !ferror(file) && feof(file);
-    fclose(file);
+    file_close(file);
     return complete;
 }
 
@@ -91,7 +92,11 @@ int main(int argc, char **argv)
     [[owner]] Session *session = session_new();
     if (!session)
         return 1;
-    bool registered = math_register(session);
+    // Imports are relative to the test's folder.
+    char folder[1024];
+    const char *slash = strrchr(argv[1], '\\');
+    snprintf(folder, sizeof folder, "%.*s", slash ? (int)(slash - argv[1]) : 1, slash ? argv[1] : ".");
+    bool registered = math_register(session) && session_set_library_folder(session, folder);
     Job job = {session, source, &out};
     bool stop_test = strstr(argv[1], "stop") != nullptr, timed_out = false;
     bool started = registered && run_on_thread(&job, stop_test ? STOP_AFTER_MS : TIMEOUT_MS, &timed_out);
