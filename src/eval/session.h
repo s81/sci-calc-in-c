@@ -30,6 +30,7 @@ struct Session {
     Error error; // line 0: the error has no position
     Plot plot;   // serial 0: nothing plotted
     Value plotted;
+    bool plotting; // a plotted function is running
     char *library_folder;
     Import *imports; // the files of the current session_run
     size_t import_count;

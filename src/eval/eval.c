@@ -112,37 +112,50 @@ static bool lookup(Session *session, const Node *node, const Env *env, Value *re
     return true;
 }
 
-// Recursion is bounded by VALUE_DEPTH_LIMIT. Functions cannot be compared.
-static bool values_equal(Value a, Value b, bool *comparable)
+static bool is_number(Value value) { return value.kind == VALUE_NUMBER || value.kind == VALUE_DECIMAL; }
+
+// Recursion is bounded by VALUE_DEPTH_LIMIT, but shared lists can hold
+// exponentially many leaves, so the stop flag is checked. Functions cannot be
+// compared.
+static bool values_equal(Session *session, const Node *node, Value a, Value b, bool *equal)
 {
-    if (a.kind != b.kind || a.kind == VALUE_FUNCTION || a.kind == VALUE_BUILTIN ||
-        a.kind == VALUE_CORE || a.kind == VALUE_METHOD || a.kind == VALUE_PLOT || a.kind == VALUE_MATRIX ||
-        a.kind == VALUE_COMPLEX) {
-        *comparable = false;
-        return false;
+    if (atomic_load(&session->stop))
+        return fail(session, nullptr, "stopped");
+    if (is_number(a) && is_number(b)) {
+        if (a.kind == VALUE_NUMBER && b.kind == VALUE_NUMBER) {
+            *equal = a.number == b.number;
+            return true;
+        }
+        Node comparison = *node;
+        comparison.op = OP_EQUAL;
+        Value result;
+        if (!decimal_binary(session, &comparison, a, b, &result))
+            return false;
+        *equal = result.boolean;
+        return true;
     }
-    if (a.kind == VALUE_NUMBER)
-        return a.number == b.number;
-    if (a.kind == VALUE_BOOL)
-        return a.boolean == b.boolean;
-    if (a.kind == VALUE_STRING)
-        return strcmp(a.string->text, b.string->text) == 0;
-    if (a.list->count != b.list->count)
-        return false;
-    for (size_t i = 0; i < a.list->count; i++)
-        if (!values_equal(a.list->items[i], b.list->items[i], comparable))
+    if (a.kind == b.kind && a.kind == VALUE_BOOL) {
+        *equal = a.boolean == b.boolean;
+        return true;
+    }
+    if (a.kind == b.kind && a.kind == VALUE_STRING) {
+        *equal = strcmp(a.string->text, b.string->text) == 0;
+        return true;
+    }
+    if (a.kind != b.kind || a.kind != VALUE_LIST)
+        return fail(session, node, "can only compare two values of the same type of data");
+    *equal = a.list->count == b.list->count;
+    for (size_t i = 0; *equal && i < a.list->count; i++)
+        if (!values_equal(session, node, a.list->items[i], b.list->items[i], equal))
             return false;
     return true;
 }
 
-static bool is_number(Value value) { return value.kind == VALUE_NUMBER || value.kind == VALUE_DECIMAL; }
-
 static bool equality(Session *session, const Node *node, Value left, Value right, Value *result)
 {
-    bool comparable = true;
-    bool equal = values_equal(left, right, &comparable);
-    if (!comparable)
-        return fail(session, node, "can only compare two values of the same type of data");
+    bool equal;
+    if (!values_equal(session, node, left, right, &equal))
+        return false;
     *result = (Value){VALUE_BOOL, .boolean = equal == (node->op == OP_EQUAL)};
     return true;
 }

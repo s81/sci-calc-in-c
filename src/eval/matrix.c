@@ -229,6 +229,10 @@ static bool linsolve(Session *session, const Node *at, const Value *arguments, V
         return fail(session, at, "linsolve expects a list or matrix as right side");
     if ((list ? b.list->count : b.matrix->rows) != a->rows)
         return fail(session, at, "matrix sizes do not fit");
+    // Bounds the work, as for a product.
+    double width = list ? 1 : (double)b.matrix->columns;
+    if ((double)a->rows * (double)a->rows * ((double)a->rows + width) > 5e8)
+        return fail(session, at, "matrix is too large");
     Matrix *x = list ? matrix_new(&session->heap, a->rows, 1) : copy(session, b.matrix);
     if (!x)
         return fail(session, at, "out of memory");

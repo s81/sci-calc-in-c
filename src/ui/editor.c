@@ -115,9 +115,16 @@ static char *read_file(const wchar_t *name)
     }
     char *bytes = malloc((size_t)size.QuadPart + 1);
     DWORD read = 0;
-    if (bytes && ReadFile(file, bytes, (DWORD)size.QuadPart, &read, nullptr))
+    bool text = bytes && ReadFile(file, bytes, (DWORD)size.QuadPart, &read, nullptr);
+    if (text)
         bytes[read] = '\0';
-    else {
+    // NUL bytes and other encodings would be lost on saving.
+    if (text && (strlen(bytes) != read ||
+                 (read && !MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS, bytes, -1, nullptr, 0)))) {
+        SetLastError(ERROR_INVALID_DATA);
+        text = false;
+    }
+    if (!text) {
         free(bytes);
         bytes = nullptr;
     }
@@ -214,8 +221,9 @@ bool editor_save(HWND owner, bool choose_name)
         report(owner, L"Cannot save", name, ERROR_NOT_ENOUGH_MEMORY);
         return false;
     }
-    bool ok = write_file(name, contents);
-    DWORD code = GetLastError();
+    bool fits = strlen(contents) <= FILE_LIMIT;
+    bool ok = fits && write_file(name, contents);
+    DWORD code = fits ? GetLastError() : TOO_LARGE;
     free(contents);
     if (!ok) {
         report(owner, L"Cannot save", name, code);

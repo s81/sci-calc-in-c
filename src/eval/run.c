@@ -71,7 +71,8 @@ static bool find_in(const char *folder, const char *name, char *full, size_t siz
     int length = !folder || !*folder || is_absolute(name)
                      ? snprintf(joined, sizeof joined, "%s", name)
                      : snprintf(joined, sizeof joined, "%s\\%s", folder, name);
-    if (length < 0 || (size_t)length >= sizeof joined || !_fullpath(full, joined, size))
+    if (length < 0 || (size_t)length >= sizeof joined || !file_full_path(joined, full, size) ||
+        strncmp(full, "\\\\.\\", 4) == 0) // a device such as CON or NUL
         return false;
     FILE *file = file_open(full, "rb");
     if (!file)
@@ -91,7 +92,7 @@ static char *read_source(const char *path)
         return nullptr;
     }
     size_t length = fread(text, 1, SOURCE_LIMIT, file);
-    bool complete = !ferror(file) && feof(file);
+    bool complete = !ferror(file) && feof(file) && !memchr(text, '\0', length);
     file_close(file);
     if (!complete) {
         free(text);
@@ -131,6 +132,10 @@ static bool load(Session *session, const Node *node, size_t index)
 bool run_import(Session *session, const Node *node)
 {
     char full[1024];
+    // A shared file must not make the computer contact another one.
+    if (strchr("\\/", node->name[0]) && node->name[0] && node->name[1] &&
+        strchr("\\/", node->name[1]))
+        return fail(session, node, "cannot import from a network path");
     if (!find_in(node->folder, node->name, full, sizeof full) &&
         !find_in(session->library_folder, node->name, full, sizeof full))
         return fail(session, node, "cannot read \"%s\"", node->name);

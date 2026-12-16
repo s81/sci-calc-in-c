@@ -1,0 +1,2 @@
+h(x) = let p = plot(h, 0, 1) in x
+plot(h, 0, 1)

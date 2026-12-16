@@ -217,6 +217,8 @@ static bool plot(Session *session, const Node *at, const Value *arguments, Value
 {
     enum { PROBES = 5 };
     Value function = arguments[0];
+    if (session->plotting)
+        return fail(session, at, "cannot plot from inside a plotted function");
     if (!takes_one_argument(function))
         return fail(session, at, "plot expects a function of one number");
     double x0, x1, y;
@@ -224,10 +226,16 @@ static bool plot(Session *session, const Node *at, const Value *arguments, Value
         return fail(session, at, "plot expects numbers for the range");
     if (!(isfinite(x0) && isfinite(x1) && x0 < x1))
         return fail(session, at, "expected a range with start below end");
+    // The panel's limits: beyond them neighbouring pixels are the same double.
+    double span = x1 - x0, centre = x0 / 2 + x1 / 2;
+    if (!(span > fmax(1e-9, fabs(centre) * 1e-9) && span < 1e12 && fabs(centre) < 1e15))
+        return fail(session, at, "the range is too narrow or too wide to plot");
     // A function that fails everywhere is reported rather than drawn as nothing.
     bool works = false;
+    session->plotting = true;
     for (int i = 0; i < PROBES && !works && !atomic_load(&session->stop); i++)
         works = value_at(session, at, function, x0 + (x1 - x0) * i / (PROBES - 1), &y);
+    session->plotting = false;
     if (!works)
         return false;
     if (session->plot.serial)
@@ -284,12 +292,14 @@ bool session_sample(Session *session, double x0, double x1, size_t count, double
     if (!session->plot.serial || count < 2)
         return false;
     atomic_store(&session->stop, false);
-    for (size_t i = 0; i < count; i++) {
+    session->plotting = true;
+    bool stopped = false;
+    for (size_t i = 0; i < count && !stopped; i++) {
         double x = x0 + (x1 - x0) * (double)i / (double)(count - 1);
         if (!value_at(session, nullptr, session->plotted, x, &values[i]))
             values[i] = NAN;
-        if (atomic_load(&session->stop))
-            return false;
+        stopped = atomic_load(&session->stop);
     }
-    return true;
+    session->plotting = false;
+    return !stopped;
 }

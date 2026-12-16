@@ -6,6 +6,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <wchar.h>
 #include <windows.h>
 
 typedef struct Request {
@@ -156,15 +157,17 @@ static unsigned __stdcall work(void *)
 // Libraries are in the lib folder beside the exe.
 static bool set_library_folder(Session *session)
 {
-    char path[MAX_PATH];
-    DWORD length = GetModuleFileNameA(nullptr, path, MAX_PATH);
+    wchar_t path[MAX_PATH];
+    DWORD length = GetModuleFileNameW(nullptr, path, MAX_PATH);
     if (!length || length >= MAX_PATH)
         return false;
-    char *name = strrchr(path, '\\');
-    if (!name || (size_t)(name - path) + sizeof "\\lib" > MAX_PATH)
+    wchar_t *name = wcsrchr(path, L'\\');
+    if (!name || (size_t)(name - path) + 5 > MAX_PATH)
         return false;
-    memcpy(name, "\\lib", sizeof "\\lib");
-    return session_set_library_folder(session, path);
+    wcscpy(name, L"\\lib");
+    char folder[3 * MAX_PATH];
+    return WideCharToMultiByte(CP_UTF8, 0, path, -1, folder, sizeof folder, nullptr, nullptr) &&
+           session_set_library_folder(session, folder);
 }
 
 bool engine_start(Reply reply, void *context)
