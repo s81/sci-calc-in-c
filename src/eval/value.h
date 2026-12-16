@@ -23,12 +23,14 @@ typedef struct {
 typedef struct Function Function;
 typedef struct List List;
 typedef struct String String;
+typedef struct Matrix Matrix;
 
 // VALUE_PLOT is what plot() returns.
 typedef enum {
     VALUE_NUMBER,
     VALUE_BOOL,
     VALUE_DECIMAL,
+    VALUE_COMPLEX,
     VALUE_PLOT,
     VALUE_BUILTIN, // a MathFunction
     VALUE_CORE,    // a built-in of the language, see library.c
@@ -36,6 +38,7 @@ typedef enum {
     VALUE_STRING,  // this and the kinds below are on the heap
     VALUE_LIST,
     VALUE_FUNCTION,
+    VALUE_MATRIX,
 } ValueKind;
 
 typedef struct {
@@ -44,6 +47,8 @@ typedef struct {
         double number;
         bool boolean;
         tcc_dec128 decimal;
+        Complex complex;
+        Matrix *matrix;
         int core;
         const MathFunction *builtin;
         const NumericMethod *method;
@@ -72,6 +77,11 @@ struct List {
     Value items[];
 };
 
+struct Matrix {
+    size_t refs, rows, columns;
+    double cells[]; // row by row
+};
+
 struct Function {
     size_t refs;
     const Node *definition; // NODE_DEFINE or NODE_LAMBDA inside code
@@ -93,6 +103,9 @@ bool list_seal(List *list);
 
 // The value as a double, if it is a number of either kind.
 bool value_real(Value value, double *real);
+
+// The cells start undefined.
+Matrix *matrix_new(Heap *heap, size_t rows, size_t columns);
 
 int value_depth(Value value);
 Value value_retain(Value value);

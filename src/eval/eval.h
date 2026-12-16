@@ -9,6 +9,10 @@ typedef struct Session Session;
 // What a built-in gives for a decimal argument; the default converts it to double.
 typedef enum { DECIMAL_AS_DOUBLE, DECIMAL_ABSOLUTE, DECIMAL_ROOT } DecimalRule;
 
+typedef struct {
+    double re, im;
+} Complex;
+
 // A function of one or two numbers implemented in C: exactly one of apply and
 // apply2 is set. The table must outlive the session.
 typedef struct {
@@ -16,6 +20,9 @@ typedef struct {
     double (*apply)(double);
     double (*apply2)(double, double);
     DecimalRule decimal;
+    // For a complex argument: at most one of these; neither means real only.
+    Complex (*complex)(Complex);
+    double (*measure)(Complex);
 } MathFunction;
 
 // Calls a function of the language from C: x holds its arguments. False if it

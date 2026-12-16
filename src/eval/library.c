@@ -3,15 +3,17 @@
 
 #include <math.h>
 
-typedef enum { CORE_PLOT, CORE_MAP, CORE_FILTER, CORE_FOLD, CORE_RANGE, CORE_LEN, CORE_GET, CORE_PUSH } Core;
-
 static const struct {
     const char *name;
     size_t arity;
 } CORES[] = {
     [CORE_PLOT] = {"plot", 3}, [CORE_MAP] = {"map", 2},     [CORE_FILTER] = {"filter", 2},
     [CORE_FOLD] = {"fold", 3}, [CORE_RANGE] = {"range", 2}, [CORE_LEN] = {"len", 1},
-    [CORE_GET] = {"get", 2},   [CORE_PUSH] = {"push", 2},
+    [CORE_GET] = {"get", 2},   [CORE_PUSH] = {"push", 2},   [CORE_COMPLEX] = {"complex", 2},
+    [CORE_MATRIX] = {"matrix", 1},       [CORE_IDENTITY] = {"identity", 1},
+    [CORE_TRANSPOSE] = {"transpose", 1}, [CORE_DET] = {"det", 1},
+    [CORE_INVERSE] = {"inverse", 1},     [CORE_LINSOLVE] = {"linsolve", 2},
+    [CORE_ROWS] = {"rows", 1},
 };
 
 const char *core_name(int core) { return CORES[core].name; }
@@ -246,6 +248,15 @@ bool call_core(Session *session, const Node *at, int core, size_t count, const V
         return plot(session, at, arguments, result);
     if (core == CORE_RANGE)
         return range(session, at, arguments, result);
+    if (core >= CORE_MATRIX)
+        return call_matrix(session, at, core, arguments, result);
+    if (core == CORE_COMPLEX) {
+        Complex z;
+        if (!value_real(arguments[0], &z.re) || !value_real(arguments[1], &z.im))
+            return fail(session, at, "complex expects two real numbers");
+        *result = (Value){VALUE_COMPLEX, .complex = z};
+        return true;
+    }
 
     // The others take one list: first for len, get and push, last for the rest.
     size_t position = core == CORE_LEN || core == CORE_GET || core == CORE_PUSH ? 0 : count - 1;

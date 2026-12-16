@@ -116,7 +116,8 @@ static bool lookup(Session *session, const Node *node, const Env *env, Value *re
 static bool values_equal(Value a, Value b, bool *comparable)
 {
     if (a.kind != b.kind || a.kind == VALUE_FUNCTION || a.kind == VALUE_BUILTIN ||
-        a.kind == VALUE_CORE || a.kind == VALUE_METHOD || a.kind == VALUE_PLOT) {
+        a.kind == VALUE_CORE || a.kind == VALUE_METHOD || a.kind == VALUE_PLOT || a.kind == VALUE_MATRIX ||
+        a.kind == VALUE_COMPLEX) {
         *comparable = false;
         return false;
     }
@@ -163,6 +164,10 @@ static Value arithmetic(Operator op, double a, double b)
 
 static bool combine(Session *session, const Node *node, Value left, Value right, Value *result)
 {
+    if (left.kind == VALUE_MATRIX || right.kind == VALUE_MATRIX)
+        return matrix_binary(session, node, left, right, result);
+    if (left.kind == VALUE_COMPLEX || right.kind == VALUE_COMPLEX)
+        return complex_binary(session, node, left, right, result);
     bool compares = node->op == OP_EQUAL || node->op == OP_NOT_EQUAL;
     bool numbers = is_number(left) && is_number(right);
     // There is no decimal power: ^ works on doubles.
@@ -203,6 +208,15 @@ static bool evaluate_negate(Session *session, const Node *node, Env *env, Value 
     if (value.kind == VALUE_DECIMAL) {
         *result = decimal_negate(value);
         return true;
+    }
+    if (value.kind == VALUE_COMPLEX) {
+        *result = (Value){VALUE_COMPLEX, .complex = {-value.complex.re, -value.complex.im}};
+        return true;
+    }
+    if (value.kind == VALUE_MATRIX) {
+        *result = matrix_negated(session, value.matrix);
+        value_release(&session->heap, value);
+        return result->kind == VALUE_MATRIX || fail(session, node, "out of memory");
     }
     if (value.kind != VALUE_NUMBER) {
         value_release(&session->heap, value);
@@ -284,6 +298,15 @@ static bool call_builtin(Session *session, const Node *at, Value function, size_
     if (arguments[0].kind == VALUE_DECIMAL && builtin->decimal != DECIMAL_AS_DOUBLE) {
         *result = builtin->decimal == DECIMAL_ROOT ? decimal_root(arguments[0])
                                                    : decimal_absolute(arguments[0]);
+        return true;
+    }
+    if (arity == 1 && arguments[0].kind == VALUE_COMPLEX) {
+        if (builtin->complex)
+            *result = (Value){VALUE_COMPLEX, .complex = builtin->complex(arguments[0].complex)};
+        else if (builtin->measure)
+            *result = (Value){VALUE_NUMBER, .number = builtin->measure(arguments[0].complex)};
+        else
+            return fail(session, at, "%s expects a real number", builtin->name);
         return true;
     }
     double x[2] = {};
@@ -371,6 +394,9 @@ static bool evaluate_simple(Session *session, const Node *node, Env *env, Value 
     case NODE_NAME: return lookup(session, node, env, result);
     case NODE_LIST: return evaluate_list(session, node, env, result);
     case NODE_LAMBDA: return evaluate_lambda(session, node, env, result);
+    case NODE_IMAGINARY:
+        *result = (Value){VALUE_COMPLEX, .complex = {0, node->number}};
+        return true;
     case NODE_DECIMAL: *result = decimal_parse(node->name); return true;
     case NODE_NEGATE: return evaluate_negate(session, node, env, result);
     default: return evaluate_binary(session, node, env, result);

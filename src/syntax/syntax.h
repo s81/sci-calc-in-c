@@ -22,6 +22,7 @@ typedef enum {
     NODE_LIST,   // [items...]
     NODE_STRING, // the text is in name
     NODE_DECIMAL, // the digits are in name
+    NODE_IMAGINARY, // number times i
     NODE_IMPORT, // import "name"
 } NodeKind;
 

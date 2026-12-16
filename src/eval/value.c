@@ -95,6 +95,18 @@ bool value_real(Value value, double *real)
     return true;
 }
 
+enum { MATRIX_CELL_LIMIT = 4'000'000 };
+
+Matrix *matrix_new(Heap *heap, size_t rows, size_t columns)
+{
+    if (!rows || !columns || rows > MATRIX_CELL_LIMIT / columns)
+        return nullptr;
+    Matrix *matrix = take(heap, sizeof *matrix + rows * columns * sizeof(double));
+    if (matrix)
+        *matrix = (Matrix){1, rows, columns};
+    return matrix;
+}
+
 int value_depth(Value value)
 {
     if (value.kind == VALUE_LIST)
@@ -118,6 +130,8 @@ Value value_retain(Value value)
         value.list->refs++;
     else if (value.kind == VALUE_FUNCTION)
         value.function->refs++;
+    else if (value.kind == VALUE_MATRIX)
+        value.matrix->refs++;
     return value;
 }
 
@@ -129,6 +143,9 @@ void value_release(Heap *heap, Value value)
         for (size_t i = 0; i < value.list->count; i++)
             value_release(heap, value.list->items[i]);
         give(heap, value.list, sizeof(List) + value.list->count * sizeof(Value));
+    } else if (value.kind == VALUE_MATRIX && !--value.matrix->refs) {
+        size_t cells = value.matrix->rows * value.matrix->columns;
+        give(heap, value.matrix, sizeof(Matrix) + cells * sizeof(double));
     } else if (value.kind == VALUE_FUNCTION && !--value.function->refs) {
         env_release(heap, value.function->captured);
         code_release(heap, value.function->code);

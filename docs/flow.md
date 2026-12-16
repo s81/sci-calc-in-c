@@ -1,6 +1,6 @@
 # Flow
 stage: build-slice
-slice: 8
+slice: 9
 start-commit: none
 updated: 2026-12-16
 
@@ -25,7 +25,10 @@ updated: 2026-12-16
 
 - 2026-12-16 slice 7 done
 
+- 2026-12-16 slice 8 done
+
 ## Later
+- large matrix and sort built-ins cannot be stopped mid-operation
 - plot zoom and pan act on x only; y follows the samples
 - language has no and/or/not
 - UI shows nothing while a run is in progress (the echo arrives with the result)

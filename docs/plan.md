@@ -59,7 +59,8 @@ Proves it: `0.1d + 0.2d == 0.3d` true, `0.1 + 0.2 == 0.3` false, one test per mi
 Touches: syntax, eval, third_party/tcc_decimal.h
 Risk: header and `libtcc1.a` mismatch.
 
-## Slice 8: Complex and matrices — todo
+## Slice 8: Complex and matrices — done
+Proof: `tests/complex*.calc`, `tests/matrices.calc` and the singular, shape and ragged error tests.
 Goal: complex arithmetic and functions; matrix ops, determinant, inverse, linear solve.
 Proves it: known-value tests; singular matrix error.
 Touches: syntax, eval, math

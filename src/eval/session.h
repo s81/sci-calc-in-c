@@ -14,6 +14,13 @@ typedef struct {
     bool loading;
 } Import;
 
+// The built-ins of the language. Those from CORE_MATRIX on are in matrix.c.
+typedef enum {
+    CORE_PLOT, CORE_MAP, CORE_FILTER, CORE_FOLD, CORE_RANGE, CORE_LEN, CORE_GET, CORE_PUSH,
+    CORE_COMPLEX,
+    CORE_MATRIX, CORE_IDENTITY, CORE_TRANSPOSE, CORE_DET, CORE_INVERSE, CORE_LINSOLVE, CORE_ROWS,
+} Core;
+
 struct Session {
     Global *globals;
     size_t count;
@@ -54,6 +61,12 @@ Value decimal_negate(Value value);
 Value decimal_absolute(Value value);
 Value decimal_root(Value value);
 [[owner]] char *decimal_text(Value value);
+
+bool complex_binary(Session *session, const Node *node, Value left, Value right, Value *result);
+bool matrix_binary(Session *session, const Node *node, Value left, Value right, Value *result);
+// VALUE_PLOT if out of memory.
+Value matrix_negated(Session *session, const Matrix *from);
+bool call_matrix(Session *session, const Node *at, int core, const Value *arguments, Value *result);
 
 // The text of a value, or null if out of memory. The caller frees it.
 [[owner]] char *format_value(Value value);
