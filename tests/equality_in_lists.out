@@ -1,0 +1,10 @@
+true
+false
+true
+true
+true
+true
+false
+true
+true
+error 11:1: can only compare two values of the same type of data

@@ -114,6 +114,8 @@ static bool lookup(Session *session, const Node *node, const Env *env, Value *re
 
 static bool is_number(Value value) { return value.kind == VALUE_NUMBER || value.kind == VALUE_DECIMAL; }
 
+static bool combine(Session *session, const Node *node, Value left, Value right, Value *result);
+
 // Recursion is bounded by VALUE_DEPTH_LIMIT, but shared lists can hold
 // exponentially many leaves, so the stop flag is checked. Functions cannot be
 // compared.
@@ -121,15 +123,17 @@ static bool values_equal(Session *session, const Node *node, Value a, Value b, b
 {
     if (atomic_load(&session->stop))
         return fail(session, nullptr, "stopped");
-    if (is_number(a) && is_number(b)) {
-        if (a.kind == VALUE_NUMBER && b.kind == VALUE_NUMBER) {
-            *equal = a.number == b.number;
-            return true;
-        }
+    if (a.kind == VALUE_NUMBER && b.kind == VALUE_NUMBER) {
+        *equal = a.number == b.number;
+        return true;
+    }
+    // These kinds have their own comparison, the same as outside a list.
+    if ((is_number(a) && is_number(b)) || a.kind == VALUE_COMPLEX || b.kind == VALUE_COMPLEX ||
+        a.kind == VALUE_MATRIX || b.kind == VALUE_MATRIX) {
         Node comparison = *node;
         comparison.op = OP_EQUAL;
         Value result;
-        if (!decimal_binary(session, &comparison, a, b, &result))
+        if (!combine(session, &comparison, a, b, &result))
             return false;
         *equal = result.boolean;
         return true;
