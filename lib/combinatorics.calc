@@ -1,0 +1,8 @@
+# Counting. Arguments are whole numbers, 0 or more.
+factorial(n) = fold((product, i) -> product * i, 1, range(2, n))
+
+# Ways to pick k of n things, order ignored.
+choose(n, k) = fold((product, i) -> product * (n - k + i) / i, 1, range(1, k))
+
+# Ways to pick k of n things in order.
+permutations(n, k) = fold((product, i) -> product * i, 1, range(n - k + 1, n))

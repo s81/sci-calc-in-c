@@ -146,12 +146,27 @@ static unsigned __stdcall work(void *)
     }
 }
 
+// Libraries are in the lib folder beside the exe.
+static bool set_library_folder(Session *session)
+{
+    char path[MAX_PATH];
+    DWORD length = GetModuleFileNameA(nullptr, path, MAX_PATH);
+    if (!length || length >= MAX_PATH)
+        return false;
+    char *name = strrchr(path, '\\');
+    if (!name || (size_t)(name - path) + sizeof "\\lib" > MAX_PATH)
+        return false;
+    memcpy(name, "\\lib", sizeof "\\lib");
+    return session_set_library_folder(session, path);
+}
+
 bool engine_start(Reply reply, void *context)
 {
     engine.reply = reply;
     engine.context = context;
     engine.session = session_new();
-    if (!engine.session || !math_register(engine.session))
+    if (!engine.session || !math_register(engine.session) ||
+        !set_library_folder(engine.session))
         return false;
     InitializeCriticalSection(&engine.lock);
     engine.wake = CreateSemaphoreW(nullptr, 0, 0x7FFFFFFF, nullptr);

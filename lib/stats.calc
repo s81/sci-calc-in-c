@@ -1,0 +1,24 @@
+# Statistics of a list of numbers.
+sum(xs) = fold((total, x) -> total + x, 0, xs)
+mean(xs) = sum(xs) / len(xs)
+
+squares_from_mean(xs) = let m = mean(xs) in sum(map(x -> (x - m) ^ 2, xs))
+pvariance(xs) = squares_from_mean(xs) / len(xs)          # of a whole population
+variance(xs) = squares_from_mean(xs) / (len(xs) - 1)     # of a sample
+stddev(xs) = sqrt(variance(xs))
+
+smallest(xs) = fold((a, b) -> if b < a then b else a, get(xs, 0), xs)
+largest(xs) = fold((a, b) -> if b > a then b else a, get(xs, 0), xs)
+
+concat(a, b) = fold(push, a, b)
+
+# The middle item as pivot keeps sorted input from recursing deeply.
+sort(xs) = if len(xs) < 2 then xs else
+    let p = get(xs, floor(len(xs) / 2)) in
+    concat(concat(sort(filter(x -> x < p, xs)), filter(x -> x == p, xs)),
+        sort(filter(x -> x > p, xs)))
+
+median(xs) =
+    let s = sort(xs) in
+    let n = len(s) in
+    (get(s, floor((n - 1) / 2)) + get(s, floor(n / 2))) / 2

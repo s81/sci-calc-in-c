@@ -244,11 +244,17 @@ static bool call_builtin(Session *session, const Node *at, Value function, size_
 {
     if (function.kind == VALUE_CORE)
         return call_core(session, at, function.core, count, arguments, result);
-    if (count != 1)
-        return fail(session, at, "%s expects 1 argument, got %zu", function.builtin->name, count);
-    if (arguments[0].kind != VALUE_NUMBER)
-        return fail(session, at, "%s expects a number", function.builtin->name);
-    *result = (Value){VALUE_NUMBER, .number = function.builtin->apply(arguments[0].number)};
+    const MathFunction *builtin = function.builtin;
+    size_t arity = builtin->apply ? 1 : 2;
+    if (count != arity)
+        return fail(session, at, "%s expects %zu argument%s, got %zu", builtin->name, arity,
+                    arity == 1 ? "" : "s", count);
+    for (size_t i = 0; i < count; i++)
+        if (arguments[i].kind != VALUE_NUMBER)
+            return fail(session, at, "%s expects a number", builtin->name);
+    double x = arguments[0].number;
+    *result = (Value){VALUE_NUMBER, .number = arity == 1 ? builtin->apply(x)
+                                                         : builtin->apply2(x, arguments[1].number)};
     return true;
 }
 

@@ -38,7 +38,8 @@ memory cap and nested-data limit.
 Touches: syntax, eval
 Risk: releasing captured values correctly.
 
-## Slice 5: Scientific basics — todo
+## Slice 5: Scientific basics — done
+Proof: `tests/scientific.calc` checks built-ins and both libraries to 1e-9.
 Goal: trig, hyperbolic, exp/log, roots, gamma, constants, combinatorics, statistics.
 Proves it: known-value tests (relative error 1e-9) for built-ins and `lib/*.calc`.
 Touches: math, lib

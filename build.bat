@@ -10,6 +10,8 @@ findstr /s /i /c:"windows.h" src\syntax\*.c src\syntax\*.h src\eval\*.c src\eval
     exit /b 1
 )
 if not exist build mkdir build
+if not exist build\lib mkdir build\lib
+copy /y lib\*.calc build\lib >nul || exit /b 1
 "%TCC%" %FLAGS% %CORE% tests\runner.c -o build\runner.exe || exit /b 1
 "%TCC%" %FLAGS% %CORE% tests\plot_test.c -o build\plot_test.exe || exit /b 1
 "%TCC%" %FLAGS% %CORE% src\engine\engine.c src\ui\main.c src\ui\plot.c src\ui\d2d1.def src\ui\dwrite.def -luser32 -lgdi32 -o build\sci-calc.exe || exit /b 1

@@ -142,7 +142,7 @@ static bool push(Session *session, const Node *at, const List *from, Value item,
 static bool takes_one_argument(Value function)
 {
     if (function.kind == VALUE_BUILTIN)
-        return true;
+        return function.builtin->apply != nullptr;
     return function.kind == VALUE_FUNCTION && function.function->definition->item_count == 1;
 }
 

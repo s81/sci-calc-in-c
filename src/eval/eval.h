@@ -6,10 +6,12 @@ enum { EVAL_STACK_BYTES = 256 * 1024 * 1024 };
 
 typedef struct Session Session;
 
-// A function of one number implemented in C. The table must outlive the session.
+// A function of one or two numbers implemented in C: exactly one of apply and
+// apply2 is set. The table must outlive the session.
 typedef struct {
     const char *name;
     double (*apply)(double);
+    double (*apply2)(double, double);
 } MathFunction;
 
 // The plot most recently made by plot().
