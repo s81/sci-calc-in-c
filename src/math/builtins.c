@@ -17,8 +17,12 @@ static Complex complex_ln(Complex z) { return (Complex){log(hypot(z.re, z.im)), 
 
 static Complex complex_sqrt(Complex z)
 {
-    double length = hypot(z.re, z.im);
-    return (Complex){sqrt((length + z.re) / 2), copysign(sqrt((length - z.re) / 2), z.im)};
+    // The other part comes by division: length - |re| would cancel.
+    double large = sqrt((hypot(z.re, z.im) + fabs(z.re)) / 2);
+    double small = large == 0 ? 0 : fabs(z.im) / (2 * large);
+    if (z.re >= 0)
+        return (Complex){large, copysign(small, z.im)};
+    return (Complex){small, copysign(large, z.im)};
 }
 
 static Complex complex_sin(Complex z)
