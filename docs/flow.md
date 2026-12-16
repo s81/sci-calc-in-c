@@ -1,6 +1,6 @@
 # Flow
 stage: build-slice
-slice: 9
+slice: 10
 start-commit: none
 updated: 2026-12-16
 
@@ -26,6 +26,8 @@ updated: 2026-12-16
 - 2026-12-16 slice 7 done
 
 - 2026-12-16 slice 8 done
+
+- 2026-12-16 slice 9 done
 
 ## Later
 - large matrix and sort built-ins cannot be stopped mid-operation

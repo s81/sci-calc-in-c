@@ -66,7 +66,8 @@ Proves it: known-value tests; singular matrix error.
 Touches: syntax, eval, math
 Risk: slice size; split into two if over about 300 lines.
 
-## Slice 9: Library editor — todo
+## Slice 9: Library editor — done
+Proof: real run: open, save, run and import `mylib.calc`; a read-only file shows a message and leaves no temp file; the Save As dialog opens.
 Goal: write, open, save and run `.calc` files in the app.
 Proves it: real run of the student flow; save failure shows a message.
 Touches: ui

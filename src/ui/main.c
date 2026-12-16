@@ -1,13 +1,23 @@
 #include "../engine/engine.h"
 #include "plot.h"
+#include "editor.h"
+#include "text.h"
 
+#include <shellapi.h>
 #include <stdlib.h>
 #include <wchar.h>
 #include <windows.h>
 
-enum { WM_REPLY = WM_APP, HISTORY_ID = 1, INPUT_ID, STOP_ID, STOP_WIDTH = 72, INPUT_HEIGHT = 28, MARGIN = 8 };
+enum { WM_REPLY = WM_APP, BUTTON_WIDTH = 72, ROW_HEIGHT = 28, MARGIN = 8 };
+enum { COMMAND_NEW = 101, COMMAND_OPEN, COMMAND_SAVE, COMMAND_SAVE_AS, COMMAND_RUN, COMMAND_STOP };
 
-static HWND history, input, stop, plot;
+static HWND history, input, plot;
+static HWND buttons[5]; // New, Open, Save, Run, then Stop beside the input
+static const struct {
+    const wchar_t *label;
+    int command;
+} BUTTONS[5] = {{L"New", COMMAND_NEW}, {L"Open", COMMAND_OPEN}, {L"Save", COMMAND_SAVE},
+                {L"Run", COMMAND_RUN}, {L"Stop", COMMAND_STOP}};
 static WNDPROC edit_procedure;
 
 static void show_error(const wchar_t *message)
@@ -62,24 +72,14 @@ static void on_message(const Message *message)
 
 static void submit(void)
 {
-    int length = GetWindowTextLengthW(input);
-    if (length == 0)
+    if (GetWindowTextLengthW(input) == 0)
         return;
-    [[owner]] wchar_t *wide = malloc(((size_t)length + 1) * sizeof *wide);
-    if (!wide)
+    [[owner]] char *source = window_utf8(input);
+    if (!source)
         return;
-    GetWindowTextW(input, wide, length + 1);
-    int size = WideCharToMultiByte(CP_UTF8, 0, wide, -1, nullptr, 0, nullptr, nullptr);
-    [[owner]] char *source = size > 0 ? malloc((size_t)size) : nullptr;
-    if (!source) {
-        free(wide);
-        return;
-    }
-    WideCharToMultiByte(CP_UTF8, 0, wide, -1, source, size, nullptr, nullptr);
-    if (engine_eval(source))
+    if (engine_eval(source, nullptr))
         SetWindowTextW(input, L"");
     free(source);
-    free(wide);
 }
 
 static LRESULT CALLBACK input_procedure(HWND window, UINT message, WPARAM wparam, LPARAM lparam)
@@ -97,48 +97,85 @@ static LRESULT CALLBACK input_procedure(HWND window, UINT message, WPARAM wparam
     return CallWindowProcW(edit_procedure, window, message, wparam, lparam);
 }
 
-static HWND new_edit(HWND parent, int id, DWORD style)
+static HWND new_edit(HWND parent, DWORD style)
 {
-    return CreateWindowExW(WS_EX_CLIENTEDGE, L"EDIT", L"", WS_CHILD | WS_VISIBLE | style,
-                           0, 0, 0, 0, parent, (HMENU)(INT_PTR)id, GetModuleHandleW(nullptr), nullptr);
+    return CreateWindowExW(WS_EX_CLIENTEDGE, L"EDIT", L"", WS_CHILD | WS_VISIBLE | style, 0, 0, 0,
+                           0, parent, nullptr, GetModuleHandleW(nullptr), nullptr);
+}
+
+static bool create_controls(HWND window)
+{
+    if (!editor_create(window))
+        return false;
+    history = new_edit(window, ES_MULTILINE | ES_READONLY | ES_AUTOVSCROLL | WS_VSCROLL);
+    input = new_edit(window, ES_AUTOHSCROLL);
+    plot = plot_create(window);
+    if (!history || !input || !plot)
+        return false;
+    HFONT font = CreateFontW(-18, 0, 0, 0, FW_NORMAL, FALSE, FALSE, FALSE, DEFAULT_CHARSET,
+                             OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS, CLEARTYPE_QUALITY,
+                             FIXED_PITCH, L"Consolas");
+    SendMessageW(editor_control(), WM_SETFONT, (WPARAM)font, FALSE);
+    SendMessageW(history, WM_SETFONT, (WPARAM)font, FALSE);
+    SendMessageW(input, WM_SETFONT, (WPARAM)font, FALSE);
+    for (size_t i = 0; i < sizeof buttons / sizeof *buttons; i++) {
+        buttons[i] = CreateWindowExW(0, L"BUTTON", BUTTONS[i].label, WS_CHILD | WS_VISIBLE, 0, 0, 0,
+                                     0, window, (HMENU)(INT_PTR)BUTTONS[i].command,
+                                     GetModuleHandleW(nullptr), nullptr);
+        if (!buttons[i])
+            return false;
+        SendMessageW(buttons[i], WM_SETFONT, (WPARAM)font, FALSE);
+    }
+    SendMessageW(history, EM_SETLIMITTEXT, 0x7FFFFFFE, 0);
+    edit_procedure = (WNDPROC)SetWindowLongPtrW(input, GWLP_WNDPROC, (LONG_PTR)input_procedure);
+    return true;
+}
+
+// Buttons on top, then the editor, history and plot side by side, then input.
+static void arrange(int width, int height)
+{
+    int inner = width - 2 * MARGIN, top = ROW_HEIGHT + 2 * MARGIN;
+    int bottom = height - ROW_HEIGHT - MARGIN, tall = bottom - top - MARGIN;
+    int column = (inner - 2 * MARGIN) * 3 / 10;
+    for (int i = 0; i < 4; i++)
+        MoveWindow(buttons[i], MARGIN + i * (BUTTON_WIDTH + MARGIN), MARGIN, BUTTON_WIDTH,
+                   ROW_HEIGHT, TRUE);
+    MoveWindow(editor_control(), MARGIN, top, column, tall, TRUE);
+    MoveWindow(history, 2 * MARGIN + column, top, column, tall, TRUE);
+    MoveWindow(plot, 3 * MARGIN + 2 * column, top, inner - 2 * column - 2 * MARGIN, tall, TRUE);
+    MoveWindow(input, MARGIN, bottom, inner - BUTTON_WIDTH - MARGIN, ROW_HEIGHT, TRUE);
+    MoveWindow(buttons[4], MARGIN + inner - BUTTON_WIDTH, bottom, BUTTON_WIDTH, ROW_HEIGHT, TRUE);
+}
+
+static void command(HWND window, int which)
+{
+    switch (which) {
+    case COMMAND_NEW: editor_new(window); break;
+    case COMMAND_OPEN: editor_open(window); break;
+    case COMMAND_SAVE: editor_save(window, false); break;
+    case COMMAND_SAVE_AS: editor_save(window, true); break;
+    case COMMAND_RUN: editor_run(); break;
+    case COMMAND_STOP:
+        engine_stop();
+        SetFocus(input);
+        break;
+    }
 }
 
 static LRESULT CALLBACK window_procedure(HWND window, UINT message, WPARAM wparam, LPARAM lparam)
 {
     switch (message) {
-    case WM_CREATE: {
-        history = new_edit(window, HISTORY_ID, ES_MULTILINE | ES_READONLY | ES_AUTOVSCROLL | WS_VSCROLL);
-        input = new_edit(window, INPUT_ID, ES_AUTOHSCROLL);
-        stop = CreateWindowExW(0, L"BUTTON", L"Stop", WS_CHILD | WS_VISIBLE, 0, 0, 0, 0, window,
-                               (HMENU)STOP_ID, GetModuleHandleW(nullptr), nullptr);
-        plot = plot_create(window);
-        if (!history || !input || !stop || !plot)
-            return -1;
-        HFONT font = CreateFontW(-18, 0, 0, 0, FW_NORMAL, FALSE, FALSE, FALSE, DEFAULT_CHARSET,
-                                 OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS, CLEARTYPE_QUALITY,
-                                 FIXED_PITCH, L"Consolas");
-        SendMessageW(history, WM_SETFONT, (WPARAM)font, FALSE);
-        SendMessageW(input, WM_SETFONT, (WPARAM)font, FALSE);
-        SendMessageW(stop, WM_SETFONT, (WPARAM)font, FALSE);
-        SendMessageW(history, EM_SETLIMITTEXT, 0x7FFFFFFE, 0);
-        edit_procedure = (WNDPROC)SetWindowLongPtrW(input, GWLP_WNDPROC, (LONG_PTR)input_procedure);
+    case WM_CREATE:
+        return create_controls(window) ? 0 : -1;
+    case WM_SIZE:
+        arrange(LOWORD(lparam), HIWORD(lparam));
         return 0;
-    }
-    case WM_SIZE: {
-        int width = LOWORD(lparam) - 2 * MARGIN, height = HIWORD(lparam);
-        int upper = height - INPUT_HEIGHT - 3 * MARGIN, left = (width - MARGIN) * 2 / 5;
-        MoveWindow(history, MARGIN, MARGIN, left, upper, TRUE);
-        MoveWindow(plot, 2 * MARGIN + left, MARGIN, width - left - MARGIN, upper, TRUE);
-        MoveWindow(input, MARGIN, height - INPUT_HEIGHT - MARGIN, width - STOP_WIDTH - MARGIN,
-                   INPUT_HEIGHT, TRUE);
-        MoveWindow(stop, MARGIN + width - STOP_WIDTH, height - INPUT_HEIGHT - MARGIN, STOP_WIDTH,
-                   INPUT_HEIGHT, TRUE);
-        return 0;
-    }
     case WM_COMMAND:
-        if (LOWORD(wparam) == STOP_ID) {
-            engine_stop();
-            SetFocus(input);
+        if (lparam && (HWND)lparam == editor_control()) {
+            if (HIWORD(wparam) == EN_CHANGE)
+                editor_changed();
+        } else {
+            command(window, LOWORD(wparam));
         }
         return 0;
     case WM_SETFOCUS:
@@ -150,11 +187,27 @@ static LRESULT CALLBACK window_procedure(HWND window, UINT message, WPARAM wpara
         message_free(received);
         return 0;
     }
+    case WM_CLOSE:
+        if (editor_may_discard(window))
+            DestroyWindow(window);
+        return 0;
     case WM_DESTROY:
         PostQuitMessage(0);
         return 0;
     }
     return DefWindowProcW(window, message, wparam, lparam);
+}
+
+// "sci-calc file.calc" opens the file in the editor.
+static void open_from_command_line(HWND window)
+{
+    int count = 0;
+    wchar_t **arguments = CommandLineToArgvW(GetCommandLineW(), &count);
+    if (!arguments)
+        return;
+    if (count > 1)
+        editor_load(window, arguments[1]);
+    LocalFree(arguments);
 }
 
 int WINAPI WinMain(HINSTANCE instance, HINSTANCE, LPSTR, int show)
@@ -170,19 +223,31 @@ int WINAPI WinMain(HINSTANCE instance, HINSTANCE, LPSTR, int show)
         show_error(L"Cannot register the window class.");
         return 1;
     }
-    HWND window = CreateWindowExW(0, L"sci-calc", L"sci-calc", WS_OVERLAPPEDWINDOW, CW_USEDEFAULT,
-                                  CW_USEDEFAULT, 1100, 600, nullptr, nullptr, instance, nullptr);
+    HWND window = CreateWindowExW(0, L"sci-calc", L"untitled - sci-calc", WS_OVERLAPPEDWINDOW,
+                                  CW_USEDEFAULT, CW_USEDEFAULT, 1280, 700, nullptr, nullptr,
+                                  instance, nullptr);
     if (!window || !engine_start(on_reply, window)) {
         show_error(L"Cannot start sci-calc.");
         return 1;
     }
     ShowWindow(window, show);
+    open_from_command_line(window);
     SetFocus(input);
+    ACCEL keys[] = {
+        {FCONTROL | FVIRTKEY, 'N', COMMAND_NEW},   {FCONTROL | FVIRTKEY, 'O', COMMAND_OPEN},
+        {FCONTROL | FVIRTKEY, 'S', COMMAND_SAVE},  {FCONTROL | FSHIFT | FVIRTKEY, 'S', COMMAND_SAVE_AS},
+        {FVIRTKEY, VK_F5, COMMAND_RUN},
+    };
+    HACCEL shortcuts = CreateAcceleratorTableW(keys, sizeof keys / sizeof *keys);
     MSG message;
     while (GetMessageW(&message, nullptr, 0, 0) > 0) {
+        if (shortcuts && TranslateAcceleratorW(window, shortcuts, &message))
+            continue;
         TranslateMessage(&message);
         DispatchMessageW(&message);
     }
+    if (shortcuts)
+        DestroyAcceleratorTable(shortcuts);
     engine_shutdown();
     return 0;
 }

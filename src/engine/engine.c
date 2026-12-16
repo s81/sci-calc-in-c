@@ -10,6 +10,7 @@
 
 typedef struct Request {
     struct Request *next;
+    char *label; // null: echo the source
     char source[];
 } Request;
 
@@ -86,16 +87,22 @@ static void send(Message contents)
     engine.reply(engine.context, message);
 }
 
-static void evaluate(const char *source)
+static void request_free(Request *request)
+{
+    free(request->label);
+    free(request);
+}
+
+static void evaluate(const char *source, const char *label)
 {
     Text text = {};
     size_t size = strlen(source) + 3;
-    char *echo = malloc(size);
-    if (echo) {
+    char *echo = label ? nullptr : malloc(size);
+    if (echo)
         snprintf(echo, size, "> %s", source);
-        append_line(&text, echo);
-        free(echo);
-    }
+    if (label || echo)
+        append_line(&text, label ? label : echo);
+    free(echo);
     session_run(engine.session, source, append_line, &text);
     if (text.data)
         send((Message){.kind = MESSAGE_TEXT, .text = text.data});
@@ -131,8 +138,8 @@ static unsigned __stdcall work(void *)
 
         Request *request = take_request();
         if (request) {
-            evaluate(request->source);
-            free(request);
+            evaluate(request->source, request->label);
+            request_free(request);
             continue;
         }
         EnterCriticalSection(&engine.lock);
@@ -177,13 +184,18 @@ bool engine_start(Reply reply, void *context)
     return engine.thread != nullptr;
 }
 
-bool engine_eval(const char *source)
+bool engine_eval(const char *source, const char *label)
 {
     size_t size = strlen(source) + 1;
     Request *request = malloc(sizeof *request + size);
     if (!request)
         return false;
     request->next = nullptr;
+    request->label = label ? strdup(label) : nullptr;
+    if (label && !request->label) {
+        free(request);
+        return false;
+    }
     memcpy(request->source, source, size);
     EnterCriticalSection(&engine.lock);
     if (engine.last)
@@ -222,7 +234,7 @@ void engine_shutdown(void)
     CloseHandle(engine.thread);
     CloseHandle(engine.wake);
     for (Request *request = take_request(); request; request = take_request())
-        free(request);
+        request_free(request);
     DeleteCriticalSection(&engine.lock);
     session_free(engine.session);
 }

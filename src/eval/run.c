@@ -98,6 +98,8 @@ static char *read_source(const char *path)
         return nullptr;
     }
     text[length] = '\0';
+    if (strncmp(text, "\xEF\xBB\xBF", 3) == 0)
+        memmove(text, text + 3, length - 2);
     return text;
 }
 

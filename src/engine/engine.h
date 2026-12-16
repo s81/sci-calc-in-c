@@ -21,8 +21,9 @@ typedef struct {
 typedef void (*Reply)(void *context, Message *message);
 
 bool engine_start(Reply reply, void *context);
-// Queues source for evaluation; replies arrive in request order.
-bool engine_eval(const char *source);
+// Queues source for evaluation; replies arrive in request order. The reply
+// starts with label, or with the source after "> " if label is null.
+bool engine_eval(const char *source, const char *label);
 // Asks for samples of the current plot. Only the latest request is kept.
 void engine_resample(double x0, double x1, size_t count);
 // Stops the running evaluation; queued ones still run.
