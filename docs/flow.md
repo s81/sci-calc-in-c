@@ -1,5 +1,5 @@
 # Flow
-stage: ship-and-learn
+stage: done
 slice: -
 start-commit: none
 updated: 2026-12-16
@@ -32,6 +32,8 @@ updated: 2026-12-16
 - 2026-12-16 slice 10 done; all slices built
 
 - 2026-12-16 review (fresh agent): 3 must-fix (decimal list equality crash, use-after-free when a plotted function called plot, unstoppable list comparison) and 6 should-fix items fixed, each with a test except the editor ones
+
+- 2026-12-16 done: nothing to deploy (local tool); clean checkout builds and passes. Lessons are tests, plus one CLAUDE.md line
 
 ## Later
 - goal 9 is partial: COM pointers and HANDLEs carry no [[owner]]

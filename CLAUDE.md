@@ -7,3 +7,4 @@
 - Names say what. Comments only say why, never excuse a shortcut.
 - When corrected, prefer a new check (test, type, lint rule) over a new line here.
 - Docs live in docs/: spec.md, design.md, plan.md, flow.md, decisions/.
+- A new value kind needs equality, printing and release handled; test it inside a list.
