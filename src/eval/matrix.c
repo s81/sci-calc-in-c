@@ -92,22 +92,25 @@ Value matrix_negated(Session *session, const Matrix *from)
     return make(m);
 }
 
-// Row-reduces m in place, applying the same steps to other (if any). Returns the
-// determinant of m; 0 if a pivot is no larger than tolerance.
-static double eliminate(Matrix *m, Matrix *other, double tolerance)
+// Row-reduces m in place, applying the same steps to other (if any), and stores
+// the determinant of m. False if a pivot is no larger than tolerance. The
+// determinant alone cannot say that: it can underflow for a regular matrix.
+static bool eliminate(Matrix *m, Matrix *other, double tolerance, double *determinant)
 {
     size_t n = m->rows, width = other ? other->columns : 0;
-    double determinant = 1;
+    *determinant = 1;
     for (size_t column = 0; column < n; column++) {
         size_t pivot = column;
         for (size_t row = column + 1; row < n; row++)
             if (fabs(m->cells[row * n + column]) > fabs(m->cells[pivot * n + column]))
                 pivot = row;
         double value = m->cells[pivot * n + column];
-        if (!(fabs(value) > tolerance))
-            return 0;
+        if (!(fabs(value) > tolerance)) {
+            *determinant = 0;
+            return false;
+        }
         if (pivot != column) {
-            determinant = -determinant;
+            *determinant = -*determinant;
             for (size_t k = 0; k < n; k++) {
                 double t = m->cells[pivot * n + k];
                 m->cells[pivot * n + k] = m->cells[column * n + k];
@@ -119,7 +122,7 @@ static double eliminate(Matrix *m, Matrix *other, double tolerance)
                 other->cells[column * width + k] = t;
             }
         }
-        determinant *= value;
+        *determinant *= value;
         for (size_t k = 0; k < n; k++)
             m->cells[column * n + k] /= value;
         for (size_t k = 0; k < width; k++)
@@ -134,7 +137,7 @@ static double eliminate(Matrix *m, Matrix *other, double tolerance)
                 other->cells[row * width + k] -= factor * other->cells[column * width + k];
         }
     }
-    return determinant;
+    return true;
 }
 
 static double largest(const Matrix *m)
@@ -153,9 +156,10 @@ static bool solve_into(Session *session, const Node *at, const Matrix *a, Matrix
         value_release(&session->heap, make(b));
         return fail(session, at, "out of memory");
     }
-    double determinant = eliminate(work, b, 1e-12 * largest(a));
+    double determinant;
+    bool regular = eliminate(work, b, 1e-12 * largest(a), &determinant);
     value_release(&session->heap, make(work));
-    if (determinant == 0) {
+    if (!regular) {
         value_release(&session->heap, make(b));
         return fail(session, at, "matrix is singular");
     }
@@ -303,7 +307,13 @@ bool call_matrix(Session *session, const Node *at, int core, const Value *argume
         Matrix *work = copy(session, m);
         if (!work)
             return fail(session, at, "out of memory");
-        *result = (Value){VALUE_NUMBER, .number = eliminate(work, nullptr, 0)};
+        double determinant;
+        eliminate(work, nullptr, 0, &determinant);
+        // A nan cell would otherwise be taken for a zero pivot.
+        for (size_t i = 0; i < m->rows * m->columns; i++)
+            if (isnan(m->cells[i]))
+                determinant = m->cells[i];
+        *result = (Value){VALUE_NUMBER, .number = determinant};
         value_release(&session->heap, make(work));
         return true;
     }

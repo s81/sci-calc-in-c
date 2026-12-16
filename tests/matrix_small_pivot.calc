@@ -1,0 +1,6 @@
+# A tiny determinant underflows to 0; the matrix is still regular.
+inverse(identity(2) * 0.1 ^ 200) == identity(2) * (1 / 0.1 ^ 200)
+x = linsolve(0.1 * identity(400), range(1, 400))
+abs(get(x, 399) - 4000) < 1e-9
+det(matrix([[0/0]]))
+det(matrix([[1, 0], [0, 0/0]]))
